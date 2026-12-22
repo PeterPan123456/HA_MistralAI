@@ -28,6 +28,7 @@ from homeassistant.util import dt as dt_util
 from . import MistralConfigEntry
 from ._chat import chat_settings
 from ._music import MusicRooms, async_music_rooms, replaced_by_music
+from ._sources import music_sources
 from ._trace import SLOW_TOOL_SECONDS, current, shorten, step
 from ._web_search import build_conversation_payload
 from .api import (
@@ -933,6 +934,7 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
                 [tool.name for tool in chat_log.llm_api.tools],
                 user_input.device_id,
                 library=self._runtime.music_library,
+                sources=music_sources(opts, chat_log.llm_api),
             )
             if chat_log.llm_api
             else None
@@ -945,7 +947,7 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
         situation = situation_prompt(music)
         if tools:
             tools = [
-                tool
+                music.adapt(tool) if music else tool
                 for tool in tools
                 if tool_is_needed(tool["function"]["name"], music)
             ] or None
@@ -1040,7 +1042,9 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
                 **settings,
                 "messages": add_situation(
                     _add_instructions(_convert_chat_log_to_messages(chat_log), guide),
-                    situation,
+                    "\n\n".join(
+                        filter(None, (situation, music.progress() if music else ""))
+                    ),
                 )
                 + injected,
                 "stream": True,

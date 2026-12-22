@@ -74,7 +74,9 @@
           "tts_gain_db": "Lautstärkeanhebung der Sprachausgabe",
           "reasoning_effort": "Denkaufwand",
           "stt_use_home_names": "Namen aus meinem Zuhause verwenden",
-          "realtime_voice": "Realtime-Stimme"
+          "realtime_voice": "Realtime-Stimme",
+          "music_providers": "Musikdienste für normale Musik",
+          "music_set_providers": "Musikdienste für DJ-Sets und Mixe"
         },
         "data_description": {
           "prompt": "Anweisungen für die KI. Unterstützt Jinja2-Vorlagen, zum Beispiel den Namen der HA-Instanz über ha_name oder das aktuelle Datum über now(). Die vollständige Liste steht in der README.",
@@ -88,7 +90,9 @@
           "tts_gain_db": "Hebt die Lautstärke gesprochener Antworten an. 0 = unverändert. Nützlich, wenn Mistrals Stimme leiser ist als andere. Laute Stellen werden sanft begrenzt, sehr hohe Werte können daher gepresst klingen.",
           "reasoning_effort": "Wie lange ein Reasoning-Modell nachdenken darf, bevor es antwortet. Für Sprache ist „Niedrigster“ am besten. Modelle ohne diese Einstellung ignorieren sie.",
           "stt_use_home_names": "Sendet die Namen deiner Bereiche, Etagen und der für Assist freigegebenen Entitäten sowie Sender, Playlists und Interpreten aus Music Assistant (höchstens 100) mit jedem Sprachbefehl, damit sie richtig erkannt werden.",
-          "realtime_voice": "Stimme des Realtime-Agenten (ab Home Assistant 2027.1) und von Kiosken, die das Realtime-Relay nutzen. „Automatisch“ wählt eine muttersprachliche Stimme. Normale Assistenten wählen ihre Stimme unter Einstellungen → Sprachassistenten."
+          "realtime_voice": "Stimme des Realtime-Agenten (ab Home Assistant 2027.1) und von Kiosken, die das Realtime-Relay nutzen. „Automatisch“ wählt eine muttersprachliche Stimme. Normale Assistenten wählen ihre Stimme unter Einstellungen → Sprachassistenten.",
+          "music_providers": "Für Musik über Music Assistant: welche Dienste für Künstler, Lieder, Alben und Playlists genutzt werden, der bevorzugte zuerst. Andere Dienste kommen nur dran, wenn es dort nichts gibt. Leer: Music Assistant entscheidet.",
+          "music_set_providers": "Welche Dienste genutzt werden, wenn du ein DJ-Set, einen Mix oder einen Festival-Mitschnitt hören willst, zum Beispiel SoundCloud. Leer: Music Assistant entscheidet."
         }
       }
     }

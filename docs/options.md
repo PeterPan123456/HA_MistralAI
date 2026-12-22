@@ -16,6 +16,7 @@ Open the integration and choose **Configure**.
 | Reasoning effort | Lowest | How long a reasoning model may think. Lowest is best for voice |
 | Web search | off | See [below](#web-search) |
 | Use names from my home | on | Sends up to 100 names of areas, floors and exposed entities to Mistral, so they are recognized |
+| Music services | Music Assistant decides | Which services to use for normal music and for DJ sets, see [Music](music.md#which-music-service). Shown with Music Assistant |
 | Text-to-speech mode | Streaming | See [Speech](speech.md#modes) |
 | Volume boost | 0 dB | Makes replies louder |
 | Realtime voice | Automatic | For the realtime agent and Kiosk Satellite |

@@ -74,7 +74,9 @@
           "tts_gain_db": "Augmentation du volume de la synthèse vocale",
           "reasoning_effort": "Effort de raisonnement",
           "stt_use_home_names": "Utiliser les noms de ma maison",
-          "realtime_voice": "Voix temps réel"
+          "realtime_voice": "Voix temps réel",
+          "music_providers": "Services de musique pour la musique normale",
+          "music_set_providers": "Services de musique pour les sets de DJ et les mix"
         },
         "data_description": {
           "prompt": "Instructions pour l'IA. Supporte les modèles Jinja2 — par exemple, le nom de l'instance HA via ha_name, ou la date actuelle via now(). Voir le README pour la liste complète des variables.",
@@ -88,7 +90,9 @@
           "tts_gain_db": "Augmente le volume des réponses parlées. 0 = inchangé. À utiliser si la voix de Mistral est trop faible par rapport aux autres voix. Les passages forts sont limités en douceur ; des valeurs très élevées peuvent donc sonner écrasées.",
           "reasoning_effort": "Temps de réflexion accordé à un modèle de raisonnement avant sa réponse. « Le plus bas » convient le mieux à la voix. Les modèles sans ce réglage l'ignorent.",
           "stt_use_home_names": "Envoie les noms de vos pièces, étages et entités exposées à Assist, ainsi que les stations, playlists et artistes de Music Assistant (100 au maximum) avec chaque commande vocale, pour qu'ils soient bien reconnus.",
-          "realtime_voice": "Voix de l'agent temps réel (Home Assistant 2027.1 ou plus récent) et des kiosques qui utilisent le relais temps réel. « Automatique » choisit une voix native. Les assistants normaux choisissent leur voix sous Paramètres → Assistants vocaux."
+          "realtime_voice": "Voix de l'agent temps réel (Home Assistant 2027.1 ou plus récent) et des kiosques qui utilisent le relais temps réel. « Automatique » choisit une voix native. Les assistants normaux choisissent leur voix sous Paramètres → Assistants vocaux.",
+          "music_providers": "Pour la musique via Music Assistant : les services à utiliser pour les artistes, titres, albums et playlists, le préféré en premier. Les autres services ne servent que si ceux-ci n'ont rien. Vide : Music Assistant décide.",
+          "music_set_providers": "Les services à utiliser quand vous demandez un set de DJ, un mix ou un enregistrement de festival, par exemple SoundCloud. Vide : Music Assistant décide."
         }
       }
     }

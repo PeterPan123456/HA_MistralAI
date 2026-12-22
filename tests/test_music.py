@@ -88,14 +88,14 @@ def test_rooms_and_names_become_players(
 ) -> None:
     rooms = async_music_rooms(hass, TOOLS, home["satellite"])
     arguments = {"player": wanted, "media": "Queen"}
-    rooms.fix_arguments(arguments)
+    rooms._fix_players(arguments)
     assert arguments == {"player": player_id, "media": "Queen"}
 
 
 def test_unknown_players_are_left_to_music_assistant(hass: HomeAssistant, home) -> None:
     rooms = async_music_rooms(hass, TOOLS, None)
     arguments = {"player": "Bad", "members": ["Küche", "Garage", 7]}
-    rooms.fix_arguments(arguments)
+    rooms._fix_players(arguments)
     assert arguments == {"player": "Bad", "members": ["ma-echo", "Garage", 7]}
 
 

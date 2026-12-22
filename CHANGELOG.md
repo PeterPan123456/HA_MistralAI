@@ -5,6 +5,10 @@ All notable changes to this project are documented here.
 Versions before 2026.05 used `vX.Y.Z` numbering; from 2026.05 on the format is `YYYY.MM.NN`.
 
 
+### Unreleased
+- **Music:** two new options choose the music service: one list for normal music, such as Spotify and Tidal, and one for DJ sets and mixes, such as SoundCloud. The integration picks the result itself before anything plays. "Play it on SoundCloud" still works.
+- **Music:** the same music is no longer started twice for one request.
+
 ### 2026.12.8 (fork)
 - **Kiosk Satellite:** a realtime conversation ends as soon as the assistant has said what is playing, so the music gets back to its normal volume at once. It goes on when the assistant asks something or the music did not start.
 

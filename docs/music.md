@@ -26,6 +26,15 @@ Mark your radio stations and favorite artists as favorites in Music Assistant. T
 
 The names are sent to Mistral. To keep them out of speech recognition, turn off **Use names from my home** in the options.
 
+## Which music service
+
+With several services in Music Assistant, "Play Britney Spears" may start a remix from SoundCloud. Under **Configure** you choose:
+
+- **Music services for normal music**, for example Spotify, then Tidal
+- **Music services for DJ sets and mixes**, for example SoundCloud
+
+"Play a set from the Fusion festival" then looks for a long recording on SoundCloud, everything else plays from Spotify or Tidal. When you name a service, it is used. A service that is not in the list can be typed in: it is the first part of Music Assistant's addresses, such as `spotify` in `spotify--cTmKAG5F://track/1`. What you saved in Music Assistant plays from where you saved it.
+
 ## Several speakers in one room
 
 One of them is the default for the room: a speaker with the room's name, else one that is playing, else the first by name. To choose, open the speaker's entity in Home Assistant and give it an **alias** with the name of the room.

@@ -19,6 +19,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
 
 from ._music import MusicRooms, async_music_rooms
+from ._sources import music_sources
 from ._trace import SLOW_TOOL_SECONDS, shorten, step
 from .api import describe_error
 from .const import DOMAIN
@@ -49,7 +50,7 @@ class OwnTools:
         self.music = music
         self.started_music = False
         self.definitions = [
-            _format_tool(tool, api.custom_serializer)
+            music.adapt(_format_tool(tool, api.custom_serializer))
             for tool in api.tools
             if tool.name in music.tools
         ]
@@ -60,7 +61,7 @@ class OwnTools:
     async def async_call(self, call_id: str, name: str, arguments: Any) -> str:
         """Run a tool and return its result, or its error, for the model."""
         arguments = dict(arguments) if isinstance(arguments, dict) else {}
-        self.music.fix_arguments(arguments)
+        name = await self.music.async_fix_call(name, arguments)
         step("Tool call %s %s", name, shorten(arguments))
         started = time.monotonic()
         failed = False
@@ -135,5 +136,6 @@ async def async_own_tools(
         None,
         room=room.group(1) if room else None,
         library=library,
+        sources=music_sources(entry.options, api),
     )
     return OwnTools(api, music) if music else None

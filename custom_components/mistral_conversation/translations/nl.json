@@ -74,7 +74,9 @@
           "tts_gain_db": "Volumeverhoging tekst-naar-spraak",
           "reasoning_effort": "Denkinspanning",
           "stt_use_home_names": "Namen uit mijn huis gebruiken",
-          "realtime_voice": "Realtime-stem"
+          "realtime_voice": "Realtime-stem",
+          "music_providers": "Muziekdiensten voor gewone muziek",
+          "music_set_providers": "Muziekdiensten voor dj-sets en mixen"
         },
         "data_description": {
           "prompt": "Instructies voor de AI. Ondersteunt Jinja2 templates — bijvoorbeeld de HA-instantienaam via ha_name, of de huidige datum via now(). Zie de README voor de volledige lijst met variabelen.",
@@ -88,7 +90,9 @@
           "tts_gain_db": "Verhoog het volume van gesproken antwoorden. 0 = ongewijzigd. Gebruik dit als de stem van Mistral te zacht is naast andere stemmen. Luide delen worden zacht begrensd, dus zeer hoge waarden kunnen samengedrukt klinken.",
           "reasoning_effort": "Hoe lang een redenerend model mag nadenken voordat het antwoordt. 'Laagste' is het beste voor spraak. Modellen zonder deze instelling negeren haar.",
           "stt_use_home_names": "Stuurt de namen van je ruimtes, verdiepingen en de entiteiten die voor Assist zijn vrijgegeven, en zenders, afspeellijsten en artiesten uit Music Assistant (maximaal 100) mee met elk spraakcommando, zodat ze goed worden herkend.",
-          "realtime_voice": "Stem van de realtime-agent (Home Assistant 2027.1 of nieuwer) en van kiosken die het realtime-relay gebruiken. 'Automatisch' kiest een moedertaalstem. Gewone assistenten kiezen hun stem onder Instellingen → Spraakassistenten."
+          "realtime_voice": "Stem van de realtime-agent (Home Assistant 2027.1 of nieuwer) en van kiosken die het realtime-relay gebruiken. 'Automatisch' kiest een moedertaalstem. Gewone assistenten kiezen hun stem onder Instellingen → Spraakassistenten.",
+          "music_providers": "Voor muziek via Music Assistant: welke diensten worden gebruikt voor artiesten, nummers, albums en afspeellijsten, de favoriete eerst. Andere diensten worden alleen gebruikt als deze niets hebben. Leeg: Music Assistant beslist.",
+          "music_set_providers": "Welke diensten worden gebruikt als je om een dj-set, een mix of een festivalopname vraagt, bijvoorbeeld SoundCloud. Leeg: Music Assistant beslist."
         }
       }
     }
