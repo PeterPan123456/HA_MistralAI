@@ -37,3 +37,5 @@ Open **Mistral model test → Log**. It shows which speaker was chosen for which
 ## Kiosk Satellite
 
 Realtime conversations can use Music Assistant too, with the same setup. The kiosk tells its room, so give it an area in Home Assistant.
+
+Once music plays, the conversation ends after the short answer. While the kiosk listens it keeps the music quiet, so it would stay quiet for several seconds otherwise. When the assistant asks you something, it goes on listening.

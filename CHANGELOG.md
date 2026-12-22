@@ -5,6 +5,9 @@ All notable changes to this project are documented here.
 Versions before 2026.05 used `vX.Y.Z` numbering; from 2026.05 on the format is `YYYY.MM.NN`.
 
 
+### Unreleased
+- **Kiosk Satellite:** a realtime conversation ends as soon as the assistant has said what is playing, so the music gets back to its normal volume at once. It goes on when the assistant asks something or the music did not start.
+
 ### 2026.12.7 (fork)
 - **Fixed:** the first voice command of every minute took over a second longer since 2026.12.6, because the time stood where it kept Mistral from reusing what it had already read.
 - **Music:** radio stations, playlists and artists saved in Music Assistant are now a spelling hint for speech recognition, and the model picks from them. "Radio 1" plays your saved "radioeins", without a search.

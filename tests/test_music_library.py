@@ -271,3 +271,102 @@ async def test_a_model_that_only_calls_tools_has_to_stop(
     await kiosk.until("response.done")
     assert mistral.chats[-1]["tool_choice"] == "none"
     assert len(mistral.chats) == 6
+
+
+def _ended(kiosk: Kiosk) -> bool:
+    return any(
+        event["type"] == "response.function_call_arguments.done"
+        and event["name"] == "end_conversation"
+        for event in kiosk.events
+    )
+
+
+PLAY = ("music-assistant__play", {"media": "radioeins"})
+
+
+@pytest.mark.parametrize(
+    ("tools", "call", "answer", "result", "ends"),
+    [
+        (["end_conversation"], PLAY, "Radioeins läuft.", {"ok": True}, True),
+        (
+            ["end_conversation"],
+            ("music-assistant__control_player", {"command": "next"}),
+            "Nächster Titel.",
+            {"ok": True},
+            True,
+        ),
+        # Nothing plays afterwards.
+        (
+            ["end_conversation"],
+            ("music-assistant__control_player", {"command": "pause"}),
+            "Pausiert.",
+            {"ok": True},
+            False,
+        ),
+        (["end_conversation"], PLAY, "Ging nicht.", {"isError": True}, False),
+        # The user has to answer.
+        (["end_conversation"], PLAY, "Meintest du radioeins?", {"ok": True}, False),
+        # A client without this tool would not know it.
+        (["HassTurnOn"], PLAY, "Radioeins läuft.", {"ok": True}, False),
+    ],
+)
+async def test_the_kiosk_stops_listening_once_music_plays(
+    kiosk: Kiosk,
+    mistral: FakeMistral,  # noqa: F811
+    tools: list[str],
+    call: tuple[str, dict[str, Any]],
+    answer: str,
+    result: dict[str, Any],
+    ends: bool,
+) -> None:
+    await kiosk.configure(*tools)
+    mistral.replies = [call, answer]
+
+    async def run(self, *_args):
+        return result
+
+    with patch.object(_Tool, "async_call", run):
+        await _say(kiosk, "Musik")
+        await kiosk.until("response.done")
+    assert _ended(kiosk) is ends
+    # The model hears about it only when there is music.
+    first, second = (
+        any("You have just started music" in str(m["content"]) for m in chat["messages"])
+        for chat in mistral.chats
+    )
+    assert not first
+    assert second is (ends or answer.endswith("?"))
+    if ends:
+        # After the whole answer: the kiosk speaks it and then closes.
+        kinds = kiosk.kinds()
+        assert kinds.index("response.output_audio.done") < kinds.index(
+            "response.function_call_arguments.done"
+        )
+
+
+async def test_music_together_with_a_tool_of_the_kiosk(
+    kiosk: Kiosk, mistral: FakeMistral  # noqa: F811
+) -> None:
+    await kiosk.configure("end_conversation", "HassTurnOn")
+    mistral.replies = [[PLAY, ("HassTurnOn", {"name": "Lamp"})], "Licht und Musik an."]
+
+    async def run(self, *_args):
+        return {"ok": True}
+
+    with patch.object(_Tool, "async_call", run):
+        await _say(kiosk, "Licht und Musik an")
+        call = await kiosk.until("response.function_call_arguments.done")
+        await kiosk.until("response.done")
+        assert call["name"] == "HassTurnOn"
+        assert not _ended(kiosk)
+        await kiosk.send(
+            "conversation.item.create",
+            item={
+                "type": "function_call_output",
+                "call_id": call["call_id"],
+                "output": "ok",
+            },
+        )
+        await kiosk.send("response.create")
+        await kiosk.until("response.done")
+    assert _ended(kiosk)

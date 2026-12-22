@@ -83,6 +83,15 @@ MAX_ITEMS = 60
 # Rounds of tools this module runs itself before the model has to answer.
 MAX_OWN_ROUNDS = 5
 
+# Kiosk Satellite's tool that ends the conversation once the answer was spoken.
+END_TOOL = "end_conversation"
+# Told only once music was started: known earlier, it makes the model play something
+# when the user just wanted a recommendation.
+_ENDS_WITH_MUSIC = (
+    "You have just started music, and the conversation ends after your answer. "
+    "Confirm in a few words what is playing, and do not ask or offer anything else. "
+    "Ask a question only when the wrong thing or nothing is playing."
+)
 _SPOKEN = "Your answers are read aloud: plain text, no Markdown."
 
 _BYTES_PER_MS = TTS_SAMPLE_RATE * 2 // 1000
@@ -204,6 +213,8 @@ class RelaySession:
         self._listener: asyncio.Task[None] | None = None
         self._response: asyncio.Task[None] | None = None
         self._response_id = ""
+        # Music was started and the answer about it is still to come.
+        self._music_started = False
 
     # ------------------------------------------------------------------
     # Connection
@@ -629,6 +640,7 @@ class RelaySession:
         if task is None or task.done():
             return False
         await cancel_and_wait(task)
+        self._music_started = False
         step("Answer interrupted")
         await self._response_done(self._response_id, "cancelled")
         return True
@@ -669,6 +681,7 @@ class RelaySession:
         if music:
             _add_instructions(messages, music.guide())
         add_situation(messages, f"{situation_prompt(music)}\n\n{_SPOKEN}")
+        told = False
         tools = self._offered_tools(own)
         step("Answering with %d messages, %d tools", len(messages), len(tools))
         item = _Item(id=f"item_{ulid_now()}", role="assistant")
@@ -678,6 +691,12 @@ class RelaySession:
         error: HomeAssistantError | None = None
         try:
             for left in range(MAX_OWN_ROUNDS, -1, -1):
+                if self._music_started and self._can_end() and not told:
+                    told = True
+                    situation = next(
+                        m for m in reversed(messages) if m["role"] == "system"
+                    )
+                    situation["content"] += f"\n\n{_ENDS_WITH_MUSIC}"
                 said = len(item.text)
                 calls = await self._write_answer(
                     response_id, messages, item, reply, tools, may_call=left > 0
@@ -687,6 +706,7 @@ class RelaySession:
                 if own is None or not mine:
                     break
                 messages += await self._run_own(own, mine, item, item.text[said:])
+                self._music_started = self._music_started or own.started_music
                 if item.tool_calls:
                     # The client runs the others and then asks for an answer.
                     break
@@ -698,10 +718,12 @@ class RelaySession:
             await reply.cancel()
 
         if error is not None:
+            self._music_started = False
             message = await async_spoken_error(self.hass, error, self._language)
             await self._response_done(response_id, "failed", message)
             return
         step("Answer after %.2f s: %s", time.monotonic() - started, shorten(item.text))
+        self._end_after_music(item)
         for call in item.tool_calls:
             step("Tool call for the kiosk: %s", shorten(call["function"]))
         ids = {"response_id": response_id, "item_id": item.id, "output_index": 0}
@@ -722,6 +744,33 @@ class RelaySession:
                 arguments=call["function"]["arguments"],
             )
         await self._response_done(response_id, "completed")
+
+    def _can_end(self) -> bool:
+        return any(tool["name"] == END_TOOL for tool in self._tools)
+
+    def _end_after_music(self, item: _Item) -> None:
+        """Let the client stop listening once music plays.
+
+        While it listens it keeps the music quiet. A question of the assistant
+        still needs an answer, so then it goes on listening.
+        """
+        if not self._music_started or item.tool_calls:
+            # Nothing to end, or the client still has tools to run.
+            return
+        self._music_started = False
+        if not self._can_end():
+            return
+        if item.text.rstrip(" \n\"'“”*").endswith("?"):
+            step("Music plays, but the answer is a question; listening on")
+            return
+        step("Music plays; ending the conversation")
+        item.tool_calls.append(
+            {
+                "id": f"call_{ulid_now()}",
+                "type": "function",
+                "function": {"name": END_TOOL, "arguments": "{}"},
+            }
+        )
 
     async def _write_answer(
         self,
