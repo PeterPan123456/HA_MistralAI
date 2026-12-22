@@ -12,6 +12,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
     AiohttpClientMocker,
 )
 
+from custom_components.mistral_conversation import api
 from custom_components.mistral_conversation.const import DOMAIN
 
 API_KEY = "sk-test-key"
@@ -27,6 +28,12 @@ def load_fixture(name: str) -> str:
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
     """Let HA load custom_components/mistral_conversation in every test."""
+
+
+@pytest.fixture(autouse=True)
+def no_retry_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Retry server errors at once; some tests freeze the clock."""
+    monkeypatch.setattr(api, "SERVER_ERROR_DELAY", 0)
 
 
 @pytest.fixture

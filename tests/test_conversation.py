@@ -13,6 +13,8 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from homeassistant.exceptions import HomeAssistantError
+
 from custom_components.mistral_conversation.conversation import (
     _assistant_content,
     _async_stream_delta,
@@ -432,16 +434,15 @@ class AsyncStreamDeltaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tc.tool_name, "get_weather")
         self.assertEqual(tc.tool_args, {"location": "Paris"})
 
-    async def test_tool_call_with_invalid_json_args_falls_back_to_empty(self) -> None:
-        """Malformed tool arguments shouldn't crash; empty dict is the fallback."""
+    async def test_tool_call_with_invalid_json_args_raises_instead_of_running(self) -> None:
+        """A tool must not run without the arguments the model meant to give it."""
         chunks = [
             _data_frame(_tool_delta(index=0, call_id="c1", name="x", args="{not json")),
             _data_frame({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
             b"data: [DONE]\n\n",
         ]
-        out = await self._collect(_FakeResponse(chunks))
-        self.assertEqual(out[0], {"role": "assistant"})
-        self.assertEqual(out[1]["tool_calls"][0].tool_args, {})
+        with self.assertRaises(HomeAssistantError):
+            await self._collect(_FakeResponse(chunks))
 
     async def test_mixed_text_then_tool_call(self) -> None:
         """A text response followed by a tool call yields both, in order."""

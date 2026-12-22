@@ -73,6 +73,8 @@ class FakeMistral:
         self.break_tts_after: int | None = None
         self.refuse_temperature = False
         self.refuse_speech = ""
+        self.server_errors = 0
+        self.raw_arguments: str | None = None
 
         self.stt_sessions: list[dict[str, Any]] = []
         self.stt_audio = b""
@@ -109,6 +111,9 @@ class FakeMistral:
 
     async def _completions(self, request: web.Request) -> web.StreamResponse:
         payload = await request.json()
+        if self.server_errors:
+            self.server_errors -= 1
+            return web.json_response({"message": "oops"}, status=503)
         self.chats.append(payload)
         if self.refuse_temperature and "temperature" in payload:
             return web.json_response(
@@ -131,7 +136,7 @@ class FakeMistral:
             call = {
                 "index": 0,
                 "id": f"call{len(self.chats):05d}",
-                "function": {"name": name, "arguments": json.dumps(arguments)},
+                "function": {"name": name, "arguments": self.raw_arguments or json.dumps(arguments)},
             }
             deltas, finish = [{"tool_calls": [call]}], "tool_calls"
         for index, delta in enumerate(deltas):

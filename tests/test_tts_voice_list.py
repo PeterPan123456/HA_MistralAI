@@ -11,8 +11,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import aiohttp
+import pytest
 from homeassistant.exceptions import HomeAssistantError
 
+from custom_components.mistral_conversation import api
 from custom_components.mistral_conversation import button as button_module
 from custom_components.mistral_conversation import tts as tts_module
 from custom_components.mistral_conversation.const import TTS_LANGUAGES
@@ -20,6 +22,12 @@ from custom_components.mistral_conversation.const import TTS_LANGUAGES
 from .helpers import attach_runtime, with_hass
 
 COMPONENT = Path(__file__).resolve().parent.parent / "custom_components" / "mistral_conversation"
+
+
+@pytest.fixture(autouse=True)
+def no_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fake session has one answer per request; retries have their own tests."""
+    monkeypatch.setattr(api, "SERVER_ERRORS", frozenset())
 
 
 class _Response:
