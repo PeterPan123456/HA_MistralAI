@@ -87,7 +87,7 @@
           "tts_mode": "Streaming (aanbevolen): één verzoek per zin, het eerste geluid komt het snelst. Realtime: het antwoord wordt verstuurd terwijl de AI het nog schrijft, wat één natuurlijke intonatie over de zinnen geeft maar iets later begint; bij problemen neemt streaming het over. Batch: één mp3-verzoek, trager maar goed te cachen. De service tts.speak gebruikt altijd batch.",
           "tts_gain_db": "Verhoog het volume van gesproken antwoorden. 0 = ongewijzigd. Gebruik dit als de stem van Mistral te zacht is naast andere stemmen. Luide delen worden zacht begrensd, dus zeer hoge waarden kunnen samengedrukt klinken.",
           "reasoning_effort": "Hoe lang een redenerend model mag nadenken voordat het antwoordt. 'Laagste' is het beste voor spraak. Modellen zonder deze instelling negeren haar.",
-          "stt_use_home_names": "Stuurt de namen van je ruimtes, verdiepingen en de entiteiten die voor Assist zijn vrijgegeven (maximaal 100) mee met elk spraakcommando, zodat ze goed worden herkend.",
+          "stt_use_home_names": "Stuurt de namen van je ruimtes, verdiepingen en de entiteiten die voor Assist zijn vrijgegeven, en zenders, afspeellijsten en artiesten uit Music Assistant (maximaal 100) mee met elk spraakcommando, zodat ze goed worden herkend.",
           "realtime_voice": "Stem van de realtime-agent (Home Assistant 2027.1 of nieuwer) en van kiosken die het realtime-relay gebruiken. 'Automatisch' kiest een moedertaalstem. Gewone assistenten kiezen hun stem onder Instellingen → Spraakassistenten."
         }
       }

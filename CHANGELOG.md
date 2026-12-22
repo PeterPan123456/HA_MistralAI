@@ -5,6 +5,13 @@ All notable changes to this project are documented here.
 Versions before 2026.05 used `vX.Y.Z` numbering; from 2026.05 on the format is `YYYY.MM.NN`.
 
 
+### Unreleased
+- **Fixed:** the first voice command of every minute took over a second longer since 2026.12.6, because the time stood where it kept Mistral from reusing what it had already read.
+- **Music:** radio stations, playlists and artists saved in Music Assistant are now a spelling hint for speech recognition, and the model picks from them. "Radio 1" plays your saved "radioeins", without a search.
+- **Music:** the model works out names that were misheard ("Bötnis Biers") and asks instead of playing something random.
+- **Music:** Kiosk Satellite's realtime conversations can use Music Assistant's tools, in the room of the kiosk.
+- **Changed:** when Music Assistant's tools are selected, Home Assistant's own tools for searching and playing media are no longer offered to the model. They got in the way.
+
 ### 2026.12.6 (fork)
 - **Faster:** the model always knows the date and time, so asking for them takes one request to Mistral instead of two.
 - **Faster:** when Mistral has not started to answer a voice command after 2 seconds, the request is sent a second time and the faster answer counts. This can cost extra tokens for those requests. Not after a rate limit, and not for models that think first.

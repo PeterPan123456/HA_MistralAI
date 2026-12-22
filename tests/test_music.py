@@ -187,7 +187,8 @@ async def test_a_request_from_the_kitchen(
     assert CALLS == [("music-assistant__play", {"player": "ma-echo", "media": "Queen"})]
     # In both requests of the turn, and once each.
     for chat in mistral.chats:
-        assert chat["messages"][0]["content"].count("The user is in Küche") == 1
+        text = "\n".join(str(message["content"]) for message in chat["messages"])
+        assert text.count("The user is in Küche") == 1
     log = [s["message"] for s in entry.runtime_data.recorder.activities[-1].steps]
     assert any('Music player "Küche" is Echo Kueche (ma-echo)' in line for line in log)
     assert any("from Voice PE (Küche)" in line for line in log)

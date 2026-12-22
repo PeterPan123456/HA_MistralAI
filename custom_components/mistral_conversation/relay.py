@@ -10,7 +10,8 @@ key. The Mistral key never leaves Home Assistant.
 
 Behind it runs the same chain as in live.py. The client brings the instructions
 and the tools and runs the tools itself (Kiosk Satellite uses Home Assistant's
-MCP server for that); this module only passes the calls on.
+MCP server for that); this module only passes the calls on. The exception is
+Music Assistant, which the client cannot reach: see _own_tools.py.
 
 Only the part of the protocol such a client needs is implemented:
 https://developers.openai.com/api/docs/guides/realtime
@@ -39,6 +40,7 @@ from homeassistant.util.ulid import ulid_now
 from ._bias import async_context_bias
 from ._chat import chat_settings
 from ._models import stt_language
+from ._own_tools import OwnTools, async_own_tools
 from ._realtime import Transcriber, cancel_and_wait
 from ._trace import shorten, step
 from .api import (
@@ -48,7 +50,14 @@ from .api import (
     translate_stream,
 )
 from .const import DOMAIN, TTS_SAMPLE_RATE
-from .conversation import _async_stream_delta, _sanitize
+from .conversation import (
+    _add_instructions,
+    _async_stream_delta,
+    _sanitize,
+    add_situation,
+    situation_prompt,
+    tool_is_needed,
+)
 from .live import SpokenReply, realtime_stt_model, realtime_voice
 
 if TYPE_CHECKING:
@@ -71,6 +80,10 @@ STT_IDLE_TIMEOUT = 30
 MAX_QUEUED_AUDIO = 500
 # Exchanges sent to the model; a kiosk conversation lasts minutes, not hours.
 MAX_ITEMS = 60
+# Rounds of tools this module runs itself before the model has to answer.
+MAX_OWN_ROUNDS = 5
+
+_SPOKEN = "Your answers are read aloud: plain text, no Markdown."
 
 _BYTES_PER_MS = TTS_SAMPLE_RATE * 2 // 1000
 
@@ -649,14 +662,34 @@ class RelaySession:
             return
 
         started = time.monotonic()
-        step("Answering with %d messages, %d tools", len(messages), len(self._tools))
+        own = await async_own_tools(
+            self.hass, self.entry, self._instructions, self._language
+        )
+        music = own.music if own else None
+        if music:
+            _add_instructions(messages, music.guide())
+        add_situation(messages, f"{situation_prompt(music)}\n\n{_SPOKEN}")
+        tools = self._offered_tools(own)
+        step("Answering with %d messages, %d tools", len(messages), len(tools))
         item = _Item(id=f"item_{ulid_now()}", role="assistant")
         item.ready.set()
         self._items.append(item)
         reply = _RelayReply(self, self._reply_voice(), response_id, item)
         error: HomeAssistantError | None = None
         try:
-            await self._write_answer(response_id, messages, item, reply)
+            for left in range(MAX_OWN_ROUNDS, -1, -1):
+                said = len(item.text)
+                calls = await self._write_answer(
+                    response_id, messages, item, reply, tools, may_call=left > 0
+                )
+                mine = [c for c in calls if own and c["function"]["name"] in own]
+                item.tool_calls = [c for c in calls if c not in mine]
+                if own is None or not mine:
+                    break
+                messages += await self._run_own(own, mine, item, item.text[said:])
+                if item.tool_calls:
+                    # The client runs the others and then asks for an answer.
+                    break
             await reply.finish()
         except HomeAssistantError as err:
             step("Answer failed: %s", describe_error(err), level=logging.WARNING)
@@ -696,25 +729,20 @@ class RelaySession:
         messages: list[dict[str, Any]],
         item: _Item,
         reply: SpokenReply,
-    ) -> None:
+        tools: list[dict[str, Any]],
+        *,
+        may_call: bool,
+    ) -> list[dict[str, Any]]:
+        """Stream one answer of the model; return the tools it wants to call."""
+        calls: list[dict[str, Any]] = []
         payload: dict[str, Any] = {
             **chat_settings(self.entry, model=self._model),
             "messages": messages,
             "stream": True,
         }
-        if self._tools:
-            payload["tools"] = [
-                {
-                    "type": "function",
-                    "function": {
-                        "name": tool["name"],
-                        "description": tool.get("description") or "",
-                        "parameters": tool.get("parameters")
-                        or {"type": "object", "properties": {}},
-                    },
-                }
-                for tool in self._tools
-            ]
+        if tools:
+            payload["tools"] = tools
+            payload["tool_choice"] = "auto" if may_call else "none"
         client = self.entry.runtime_data.client
         async with client.chat_completions(
             _sanitize(payload), source="relay", impatient=True
@@ -732,7 +760,7 @@ class RelaySession:
                         delta=content,
                     )
                 for call in delta.get("tool_calls") or []:
-                    item.tool_calls.append(
+                    calls.append(
                         {
                             "id": call.id,
                             "type": "function",
@@ -742,6 +770,65 @@ class RelaySession:
                             },
                         }
                     )
+
+        return calls
+
+    def _offered_tools(self, own: OwnTools | None) -> list[dict[str, Any]]:
+        """The client's tools, and Music Assistant's."""
+        music = own.music if own else None
+        tools = [
+            {
+                "type": "function",
+                "function": {
+                    "name": tool["name"],
+                    "description": tool.get("description") or "",
+                    "parameters": tool.get("parameters")
+                    or {"type": "object", "properties": {}},
+                },
+            }
+            for tool in self._tools
+            if tool_is_needed(tool["name"], music) and not (own and tool["name"] in own)
+        ]
+        return tools + (own.definitions if own else [])
+
+    async def _run_own(
+        self, own: OwnTools, calls: list[dict[str, Any]], item: _Item, said: str
+    ) -> list[dict[str, Any]]:
+        """Run tools here and return the messages about them.
+
+        They also go into the conversation, before the answer they led to.
+        """
+        asked = _Item(id=f"item_{ulid_now()}", role="assistant", tool_calls=calls)
+        results = []
+        for call in calls:
+            function = call["function"]
+            text = await own.async_call(
+                call["id"], function["name"], json.loads(function["arguments"])
+            )
+            results.append(
+                _Item(
+                    id=f"item_{ulid_now()}",
+                    role="tool",
+                    text=text,
+                    call_id=call["id"],
+                    name=function["name"],
+                )
+            )
+        if item in self._items:
+            position = self._items.index(item)
+            self._items[position:position] = [asked, *results]
+        return [
+            {"role": "assistant", "content": said, "tool_calls": calls},
+            *(
+                {
+                    "role": "tool",
+                    "tool_call_id": result.call_id,
+                    "name": result.name,
+                    "content": result.text,
+                }
+                for result in results
+            ),
+        ]
 
     def _reply_voice(self) -> str:
         """A Mistral voice the client chose, else the one from the options."""

@@ -24,15 +24,32 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from ._library import MUSIC_ASSISTANT, MusicLibrary
 from ._trace import step
 
 if TYPE_CHECKING:
     from homeassistant.components import conversation
 
-MUSIC_ASSISTANT = "music_assistant"
 # These three together are Music Assistant's own MCP server. Home Assistant puts
 # the server's name in front: music-assistant__play.
 _SIGNATURE = ("get_players", "play", "control_player")
+# Home Assistant's own tools for finding and playing media. They do not reach Music
+# Assistant's search, and next to its tools the model picks the wrong ones.
+_REPLACED_TOOLS = (
+    "media_player__search_media",
+    "media_player__play_media",
+    "HassMediaSearchAndPlay",
+)
+# How to deal with names that speech recognition got wrong.
+_LISTENING = (
+    "Music requests come from speech recognition, which often gets names wrong. When "
+    "a name makes no sense, work out which well-known artist, title or station sounds "
+    'like it and pass the correct name ("Bötnis Biers" is Britney Spears). When you '
+    "cannot tell what is meant, ask instead of playing something. For an artist, set "
+    "media_type to artist; for a station, to radio. When the tool started something "
+    "that is clearly not what was asked for, look for the right one with the search "
+    "tool and play that; if there is none, say so."
+)
 _ACTIVE_STATES = ("playing", "paused", "buffering")
 
 
@@ -46,6 +63,11 @@ def music_tool_names(names: Iterable[str]) -> frozenset[str]:
                 frozenset(known)
             )
     return frozenset()
+
+
+def replaced_by_music(name: str) -> bool:
+    """True for a tool that Music Assistant's own tools replace."""
+    return name.endswith(_REPLACED_TOOLS)
 
 
 def _key(name: str) -> str:
@@ -76,6 +98,7 @@ class MusicRooms:
     rooms: dict[str, str]  # area id -> name
     room_names: dict[str, str]  # any name or alias of a room -> area id
     here: str | None = None
+    library: MusicLibrary = field(default_factory=MusicLibrary)
 
     def default(self, area_id: str) -> Player | None:
         """The player to use in a room."""
@@ -108,6 +131,10 @@ class MusicRooms:
             return in_room
         named = [player for player in self.players if key in player.names]
         return min(named, key=lambda player: not player.available) if named else None
+
+    def guide(self) -> str:
+        """What stays the same for every request: how to find music."""
+        return "\n\n".join(filter(None, (_LISTENING, self.library.prompt())))
 
     def prompt(self) -> str:
         """What the model needs to know about players and rooms."""
@@ -149,7 +176,12 @@ class MusicRooms:
         return "\n".join(lines)
 
     def fix_arguments(self, arguments: dict[str, Any]) -> None:
-        """Replace rooms and names in the arguments of a tool call by player ids."""
+        """Replace rooms and names in the arguments of a tool call by ids."""
+        if isinstance(media := arguments.get("media"), str) and (
+            saved := self.library.find(media, arguments.get("media_type"))
+        ):
+            step('"%s" is the saved %s %s', media, saved.kind, saved.uri)
+            arguments["media"] = saved.uri
         if isinstance(wanted := arguments.get("player"), str):
             arguments["player"] = self._fixed(wanted)
         if isinstance(members := arguments.get("members"), list):
@@ -182,9 +214,17 @@ class MusicRooms:
 
 @callback
 def async_music_rooms(
-    hass: HomeAssistant, tool_names: Iterable[str], device_id: str | None
+    hass: HomeAssistant,
+    tool_names: Iterable[str],
+    device_id: str | None,
+    *,
+    room: str | None = None,
+    library: MusicLibrary | None = None,
 ) -> MusicRooms | None:
-    """Players and rooms for this request; None without tools or players."""
+    """Players and rooms for this request; None without tools or players.
+
+    *room* is the name of the user's room when there is no device to tell it.
+    """
     if not (tools := music_tool_names(tool_names)):
         return None
     devices = dr.async_get(hass)
@@ -234,8 +274,15 @@ def async_music_rooms(
             room_names.setdefault(_key(name), area.id)
     request_device = devices.async_get(device_id) if device_id else None
     here = getattr(request_device, "area_id", None)
+    if here is None and room:
+        here = room_names.get(_key(room))
     found = MusicRooms(
-        tools, players, rooms, room_names, here if here in rooms else None
+        tools,
+        players,
+        rooms,
+        room_names,
+        here if here in rooms else None,
+        library or MusicLibrary(),
     )
     step(
         "Music: %d players in %d rooms, request from %s",

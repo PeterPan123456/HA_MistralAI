@@ -11,7 +11,7 @@ You need Home Assistant 2026.12 and Music Assistant 2.11 as a Home Assistant app
 1. Under **Settings → Devices & services**, add the discovered **Music Assistant** MCP server.
 2. In the options of this integration, select it under **Control Home Assistant**, next to Assist.
 3. Give every speaker of the Music Assistant integration an **area**, and your voice satellites too.
-4. If you used the Music Assistant voice script before, stop exposing it to Assist. Otherwise the model has two ways to play music.
+4. If you used the Music Assistant voice script before, stop exposing it to Assist, and remove any mention of it from the **Instructions** of this integration. Otherwise the model still tries to call it.
 
 ## What you can say
 
@@ -19,6 +19,12 @@ You need Home Assistant 2026.12 and Music Assistant 2.11 as a Home Assistant app
 - "Play jazz in the living room"
 - "Turn the music down to 15 percent", "What is playing?", "Pause the soundbar"
 - "Play the kitchen's music in the living room too"
+
+## Stations, playlists and artists you saved
+
+Mark your radio stations and favorite artists as favorites in Music Assistant. Their names help speech recognition to spell them, and "Play Radio 1" finds your saved "radioeins" at once instead of searching the world. New favorites are picked up within half an hour, or after a restart.
+
+The names are sent to Mistral. To keep them out of speech recognition, turn off **Use names from my home** in the options.
 
 ## Several speakers in one room
 
@@ -28,4 +34,6 @@ One of them is the default for the room: a speaker with the room's name, else on
 
 Open **Mistral model test → Log**. It shows which speaker was chosen for which room, and how long Music Assistant took.
 
-Realtime conversations of Kiosk Satellite do not use this: there, the kiosk brings its own tools.
+## Kiosk Satellite
+
+Realtime conversations can use Music Assistant too, with the same setup. The kiosk tells its room, so give it an area in Home Assistant.
