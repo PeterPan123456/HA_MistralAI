@@ -169,7 +169,7 @@ async def test_options_save_speech_models(
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     flow = await hass.config_entries.options.async_configure(
         flow["flow_id"],
-        {"model": "typed-by-hand", "stt_model": "auto_realtime", "tts_model": TTS},
+        {"model": "typed-by-hand", "stt_model": "auto_realtime", "tts_model": "auto"},
     )
     assert flow["step_id"] == "settings"
     flow = await hass.config_entries.options.async_configure(flow["flow_id"], {})
@@ -177,8 +177,21 @@ async def test_options_save_speech_models(
     assert flow["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["model"] == "typed-by-hand"
     assert entry.options["stt_model"] == "auto_realtime"
-    assert entry.options["tts_model"] == TTS
+    assert entry.options["tts_model"] == "auto"
     assert entry.options["realtime_voice"] == "auto"
+
+
+async def test_a_saved_voice_survives_a_missing_list(
+    hass: HomeAssistant, setup_integration: MockConfigEntry
+) -> None:
+    entry = setup_integration
+    hass.config_entries.async_update_entry(entry, options={"realtime_voice": "mine"})
+    await hass.async_block_till_done()
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {})
+    flow = await hass.config_entries.options.async_configure(flow["flow_id"], {})
+    assert flow["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["realtime_voice"] == "mine"
 
 
 async def test_options_without_a_connection(

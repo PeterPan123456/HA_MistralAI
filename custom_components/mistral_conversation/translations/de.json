@@ -48,7 +48,7 @@
     "step": {
       "init": {
         "title": "Einstellungen für Mistral AI Conversation",
-        "description": "Wähle die Modelle. Die Listen kommen aus deinem Mistral-Konto, neue Modelle erscheinen hier also ohne Update; du kannst auch eine Modell-ID eintippen. Der nächste Schritt zeigt die Einstellungen; die Websuche gibt es nur bei Modellen, die sie unterstützen (Mistral Small, Medium, Large und Mistral 5).",
+        "description": "Wähle die Modelle. Die Listen kommen aus deinem Mistral-Konto, neue Modelle erscheinen hier also ohne Update; beim KI-Modell kannst du auch eine Modell-ID eintippen. Der nächste Schritt zeigt die Einstellungen; die Websuche gibt es nur bei Modellen, die sie unterstützen (Mistral Small, Medium, Large und Mistral 5).",
         "data": {
           "model": "KI-Modell",
           "stt_model": "Spracherkennungsmodell (STT)",

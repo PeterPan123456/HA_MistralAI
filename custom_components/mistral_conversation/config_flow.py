@@ -94,8 +94,14 @@ def _key_and_region_schema(region: str) -> vol.Schema:
     )
 
 
-def _model_selector(options: list[str], translation_key: str) -> selector.Selector:
-    """A model dropdown that also takes an id that is not in the list."""
+def _model_selector(
+    options: list[str], translation_key: str, *, custom: bool = False
+) -> selector.Selector:
+    """A model dropdown; *custom* also takes an id that is not in the list.
+
+    Only for lists without translated choices: with it, the field shows the
+    stored value ("auto") instead of its label.
+    """
     return selector.SelectSelector(
         selector.SelectSelectorConfig(
             options=[
@@ -104,7 +110,7 @@ def _model_selector(options: list[str], translation_key: str) -> selector.Select
             ],
             mode=selector.SelectSelectorMode.DROPDOWN,
             translation_key=translation_key,
-            custom_value=True,
+            custom_value=custom,
         )
     )
 
@@ -281,7 +287,7 @@ class MistralOptionsFlow(config_entries.OptionsFlow):
             data_schema=vol.Schema(
                 {
                     vol.Optional(CONF_MODEL, default=chat): _model_selector(
-                        chat_model_options(models, chat), "model"
+                        chat_model_options(models, chat), "model", custom=True
                     ),
                     vol.Optional(CONF_STT_MODEL, default=stt): _model_selector(
                         speech_model_options(STT, models, stt), "stt_model"
@@ -481,7 +487,6 @@ class MistralOptionsFlow(config_entries.OptionsFlow):
                 options=self._voice_options(),
                 mode=selector.SelectSelectorMode.DROPDOWN,
                 translation_key="realtime_voice",
-                custom_value=True,
             )
         )
 
@@ -499,4 +504,10 @@ class MistralOptionsFlow(config_entries.OptionsFlow):
                     self.hass.config.language
                 )
             ]
+        # Keep the saved voice when the list could not be loaded.
+        current = self.config_entry.options.get(
+            CONF_REALTIME_VOICE, DEFAULT_REALTIME_VOICE
+        )
+        if all(option["value"] != current for option in options):
+            options.append(selector.SelectOptionDict(value=current, label=current))
         return options

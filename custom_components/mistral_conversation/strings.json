@@ -48,7 +48,7 @@
     "step": {
       "init": {
         "title": "Mistral AI Conversation settings",
-        "description": "Choose the models. The lists come from your Mistral account, so new models show up here without an update; you can also type a model ID. The next step shows the settings; web search is only offered for models that support it (Mistral Small, Medium, Large and Mistral 5).",
+        "description": "Choose the models. The lists come from your Mistral account, so new models show up here without an update; for the AI model you can also type a model ID. The next step shows the settings; web search is only offered for models that support it (Mistral Small, Medium, Large and Mistral 5).",
         "data": {
           "model": "AI model",
           "stt_model": "Speech-to-text model",

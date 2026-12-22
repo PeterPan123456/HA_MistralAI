@@ -5,6 +5,9 @@ All notable changes to this project are documented here.
 Versions before 2026.05 used `vX.Y.Z` numbering; from 2026.05 on the format is `YYYY.MM.NN`.
 
 
+### Unreleased
+- **Fixed:** the speech model and realtime voice fields in the options show *Automatic* instead of `auto`.
+
 ### 2026.12.2 (fork)
 - **Added:** a model test page in the sidebar (admins only). It compares the chat models by speed and by how well they handle smart home requests in a made-up home, the text-to-speech models by speed with the results to listen to, and the speech-to-text models by speed and correct words, with a generated voice, added noise or your own voice. A model can be put to use from the results.
 - **Fixed:** older realtime transcription models refuse a language; it is only sent to models that take one.
