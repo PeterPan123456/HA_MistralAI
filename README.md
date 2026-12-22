@@ -8,9 +8,7 @@ This is a fork of [SnarfNL/HA_MistralAI](https://github.com/SnarfNL/HA_MistralAI
 
 ## Install
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=PeterPan123456&repository=HA_MistralAI&category=integration)
-
-Or add `https://github.com/PeterPan123456/HA_MistralAI` as a custom repository yourself, download it and restart Home Assistant. Then add **Mistral AI Conversation** under *Settings → Devices & services*.
+In the Marketplace (or HACS), add `https://github.com/PeterPan123456/HA_MistralAI` as a custom repository, download it and restart Home Assistant. Then add **Mistral AI Conversation** under *Settings → Devices & services*.
 
 You need Home Assistant 2025.10 or newer and a Mistral API key **with credits**; the free plan has no API access. [Setup in detail](docs/setup.md)
 
@@ -18,7 +16,7 @@ You need Home Assistant 2025.10 or newer and a Mistral API key **with credits**;
 
 The lists for chat, speech recognition and speech come straight from your Mistral account. *Automatic* always uses the newest Voxtral. [All options](docs/options.md)
 
-![Choosing the models](docs/images/options.png)
+<img src="docs/images/options.png" alt="Choosing the models" width="420">
 
 ## Find the best model for your home
 
@@ -36,7 +34,7 @@ And check who understands you, even with noise or in your own voice:
 
 ## Realtime voice
 
-| | |
+| On | You get |
 |---|---|
 | Any satellite | Speech is transcribed while you are still talking |
 | Home Assistant 2027.1+ | An agent that listens and speaks by itself |

@@ -10,7 +10,7 @@ Made a new voice in Mistral Studio? Press **Refresh voices** on the *Mistral AI 
 
 ## Modes
 
-| Mode | |
+| Mode | What it does |
 |---|---|
 | Streaming | One request per sentence. Starts fastest |
 | Realtime | One natural intonation for the whole reply, but starts a little later |

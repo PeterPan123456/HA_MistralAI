@@ -22,7 +22,7 @@ You cannot interrupt it yet, because Home Assistant does not support that. It wa
 2. Add the **Model Context Protocol Server** integration, so the kiosk can control devices.
 3. In Kiosk Satellite, open **Realtime → OpenAI Realtime** and enter:
 
-   | | |
+   | Field | Value |
    |---|---|
    | Endpoint | `ws://YOUR-HOME-ASSISTANT:8123/api/mistral_conversation/realtime` |
    | API key | the Home Assistant token, not a Mistral key |

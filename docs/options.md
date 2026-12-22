@@ -4,7 +4,7 @@
 
 Open the integration and choose **Configure**.
 
-| Option | Default | |
+| Option | Default | What it does |
 |---|---|---|
 | AI model | `ministral-8b-latest` | Any chat model of your account, or type a model ID |
 | Speech-to-text model | Automatic | The newest Voxtral Mini Transcribe. The realtime choice is [faster](realtime.md) |
