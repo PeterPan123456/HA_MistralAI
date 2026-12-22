@@ -194,6 +194,20 @@ STT_REALTIME_MODEL = "voxtral-mini-transcribe-realtime-3-0"
 # Most names sent as a spelling hint; Mistral shares its context window with them.
 STT_MAX_BIAS_TERMS = 100
 
+# Music services by preference, for normal music and for DJ sets; empty means that
+# Music Assistant decides. The values are the starts of Music Assistant's addresses.
+CONF_MUSIC_PROVIDERS = "music_providers"
+CONF_MUSIC_SET_PROVIDERS = "music_set_providers"
+MUSIC_PROVIDERS = {
+    "spotify": "Spotify",
+    "tidal": "Tidal",
+    "apple_music": "Apple Music",
+    "qobuz": "Qobuz",
+    "deezer": "Deezer",
+    "ytmusic": "YouTube Music",
+    "soundcloud": "SoundCloud",
+}
+
 # ---------------------------------------------------------------------------
 # TTS
 # ---------------------------------------------------------------------------

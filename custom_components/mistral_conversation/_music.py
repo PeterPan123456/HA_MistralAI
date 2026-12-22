@@ -25,6 +25,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from ._library import MUSIC_ASSISTANT, MusicLibrary
+from ._sources import KIND, PROVIDER, MusicSources, add_parameters
 from ._trace import step
 
 if TYPE_CHECKING:
@@ -49,6 +50,12 @@ _LISTENING = (
     "media_type to artist; for a station, to radio. When the tool started something "
     "that is clearly not what was asked for, look for the right one with the search "
     "tool and play that; if there is none, say so."
+)
+# Told once something was played, or the model likes to play it again.
+_STARTED = (
+    "You have already started the music for this request. Tell the user what is "
+    "playing. Do not play it again; play something else only when the result is "
+    "clearly not what was asked for."
 )
 _ACTIVE_STATES = ("playing", "paused", "buffering")
 
@@ -99,6 +106,10 @@ class MusicRooms:
     room_names: dict[str, str]  # any name or alias of a room -> area id
     here: str | None = None
     library: MusicLibrary = field(default_factory=MusicLibrary)
+    # Which music service to use; None leaves it to Music Assistant.
+    sources: MusicSources | None = None
+    # What was played in this turn: player and address or name.
+    _played: set[tuple[str, str]] = field(default_factory=set)
 
     def default(self, area_id: str) -> Player | None:
         """The player to use in a room."""
@@ -134,7 +145,16 @@ class MusicRooms:
 
     def guide(self) -> str:
         """What stays the same for every request: how to find music."""
-        return "\n\n".join(filter(None, (_LISTENING, self.library.prompt())))
+        return "\n\n".join(
+            filter(
+                None,
+                (
+                    _LISTENING,
+                    self.sources.guide() if self.sources and self._chooses() else "",
+                    self.library.prompt(),
+                ),
+            )
+        )
 
     def prompt(self) -> str:
         """What the model needs to know about players and rooms."""
@@ -175,13 +195,66 @@ class MusicRooms:
             )
         return "\n".join(lines)
 
-    def fix_arguments(self, arguments: dict[str, Any]) -> None:
-        """Replace rooms and names in the arguments of a tool call by ids."""
-        if isinstance(media := arguments.get("media"), str) and (
-            saved := self.library.find(media, arguments.get("media_type"))
+    def _tool(self, name: str) -> str | None:
+        """Music Assistant's tool with this name, as Home Assistant calls it."""
+        return next(
+            (t for t in self.tools if t == name or t.endswith(f"__{name}")), None
+        )
+
+    def _chooses(self) -> bool:
+        return self.sources is not None and self._tool("search_music") is not None
+
+    def adapt(self, definition: dict[str, Any]) -> dict[str, Any]:
+        """The definition of a tool as the model gets it."""
+        if self._chooses() and definition["function"]["name"] == self._tool("play"):
+            return add_parameters(definition)
+        return definition
+
+    def progress(self) -> str:
+        """What the model has to know after it played something."""
+        return _STARTED if self._played else ""
+
+    async def async_fix_call(self, name: str, arguments: dict[str, Any]) -> str:
+        """Replace rooms and names in the arguments of a tool call by ids.
+
+        Returns the tool to run. That is another one when the model plays the same
+        thing a second time in a turn: the music would start all over. It gets to
+        see what is playing instead.
+        """
+        play = name == self._tool("play")
+        if play:
+            await self._fix_media(arguments)
+        self._fix_players(arguments)
+        if not play or arguments.get("mode", "replace") != "replace":
+            return name
+        what = (str(arguments.get("player")), str(arguments.get("media")))
+        queue = self._tool("get_queue")
+        if what in self._played and queue is not None:
+            step("%s was already started; not starting it again", what[1])
+            arguments.clear()
+            arguments["player"] = what[0]
+            return queue
+        self._played.add(what)
+        return name
+
+    async def _fix_media(self, arguments: dict[str, Any]) -> None:
+        # Our own parameters; Music Assistant would refuse them.
+        kind = str(arguments.pop(KIND, None) or "") if self._chooses() else ""
+        provider = str(arguments.pop(PROVIDER, None) or "") if self._chooses() else ""
+        # Something saved is meant, unless the user wants it from elsewhere.
+        if (
+            isinstance(media := arguments.get("media"), str)
+            and not provider
+            and (saved := self.library.find(media, arguments.get("media_type")))
         ):
             step('"%s" is the saved %s %s', media, saved.kind, saved.uri)
             arguments["media"] = saved.uri
+            return
+        search = self._tool("search_music")
+        if self.sources is not None and search is not None:
+            await self.sources.async_choose(search, arguments, kind, provider)
+
+    def _fix_players(self, arguments: dict[str, Any]) -> None:
         if isinstance(wanted := arguments.get("player"), str):
             arguments["player"] = self._fixed(wanted)
         if isinstance(members := arguments.get("members"), list):
@@ -208,7 +281,9 @@ class MusicRooms:
         async for delta in stream:
             for call in delta.get("tool_calls") or []:
                 if call.tool_name in self.tools and isinstance(call.tool_args, dict):
-                    self.fix_arguments(call.tool_args)
+                    call.tool_name = await self.async_fix_call(
+                        call.tool_name, call.tool_args
+                    )
             yield delta
 
 
@@ -220,6 +295,7 @@ def async_music_rooms(
     *,
     room: str | None = None,
     library: MusicLibrary | None = None,
+    sources: MusicSources | None = None,
 ) -> MusicRooms | None:
     """Players and rooms for this request; None without tools or players.
 
@@ -283,6 +359,7 @@ def async_music_rooms(
         room_names,
         here if here in rooms else None,
         library or MusicLibrary(),
+        sources,
     )
     step(
         "Music: %d players in %d rooms, request from %s",

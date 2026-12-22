@@ -681,7 +681,8 @@ class RelaySession:
         if music:
             _add_instructions(messages, music.guide())
         add_situation(messages, f"{situation_prompt(music)}\n\n{_SPOKEN}")
-        told = False
+        situation = next(m for m in reversed(messages) if m["role"] == "system")
+        base = situation["content"]
         tools = self._offered_tools(own)
         step("Answering with %d messages, %d tools", len(messages), len(tools))
         item = _Item(id=f"item_{ulid_now()}", role="assistant")
@@ -691,12 +692,10 @@ class RelaySession:
         error: HomeAssistantError | None = None
         try:
             for left in range(MAX_OWN_ROUNDS, -1, -1):
-                if self._music_started and self._can_end() and not told:
-                    told = True
-                    situation = next(
-                        m for m in reversed(messages) if m["role"] == "system"
-                    )
-                    situation["content"] += f"\n\n{_ENDS_WITH_MUSIC}"
+                notes = [music.progress()] if music else []
+                if self._music_started and self._can_end():
+                    notes.append(_ENDS_WITH_MUSIC)
+                situation["content"] = "\n\n".join([base, *filter(None, notes)])
                 said = len(item.text)
                 calls = await self._write_answer(
                     response_id, messages, item, reply, tools, may_call=left > 0

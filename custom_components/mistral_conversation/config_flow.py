@@ -23,6 +23,8 @@ from .const import (
     CONF_API_REGION,
     CONF_MAX_TOKENS,
     CONF_MODEL,
+    CONF_MUSIC_PROVIDERS,
+    CONF_MUSIC_SET_PROVIDERS,
     CONF_PROMPT,
     CONF_REALTIME_VOICE,
     CONF_REASONING_EFFORT,
@@ -51,6 +53,7 @@ from .const import (
     DEFAULT_WEB_SEARCH_MODE,
     DEFAULT_WEB_SEARCH_TRIGGER,
     DOMAIN,
+    MUSIC_PROVIDERS,
     REASONING_EFFORTS,
     TTS_GAIN_DB_MAX,
     TTS_MODES,
@@ -322,6 +325,11 @@ class MistralOptionsFlow(config_entries.OptionsFlow):
                 data[CONF_WEB_SEARCH_TRIGGER] = opts.get(
                     CONF_WEB_SEARCH_TRIGGER, DEFAULT_WEB_SEARCH_TRIGGER
                 )
+            if not self._has_music():
+                # Not shown, so keep them for when Music Assistant is back.
+                for key in (CONF_MUSIC_PROVIDERS, CONF_MUSIC_SET_PROVIDERS):
+                    if key in opts:
+                        data[key] = opts[key]
             return self.async_create_entry(title="", data=data)
 
         # Build LLM API options list
@@ -439,6 +447,26 @@ class MistralOptionsFlow(config_entries.OptionsFlow):
             )
         ] = selector.BooleanSelector()
 
+        # ── Music services ────────────────────────────────────
+        # Only useful with Music Assistant; the order is the preference.
+        if self._has_music():
+            for key in (CONF_MUSIC_PROVIDERS, CONF_MUSIC_SET_PROVIDERS):
+                schema[
+                    vol.Optional(
+                        key, description={"suggested_value": opts.get(key, [])}
+                    )
+                ] = selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            selector.SelectOptionDict(value=value, label=label)
+                            for value, label in MUSIC_PROVIDERS.items()
+                        ],
+                        multiple=True,
+                        custom_value=True,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                )
+
         # ── TTS mode ──────────────────────────────────────────
         # 'realtime' sends the reply over a WebSocket while it is written.
         # 'stream' uses Mistral's SSE WAV endpoint with sentence
@@ -491,6 +519,9 @@ class MistralOptionsFlow(config_entries.OptionsFlow):
         )
 
         return self.async_show_form(step_id="settings", data_schema=vol.Schema(schema))
+
+    def _has_music(self) -> bool:
+        return bool(self.hass.config_entries.async_entries("music_assistant"))
 
     def _voice_options(self) -> list[selector.SelectOptionDict]:
         """Automatic, then the account's voices, the home's language first."""

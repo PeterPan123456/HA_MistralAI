@@ -74,7 +74,9 @@
           "tts_gain_db": "Text-to-speech volume boost",
           "reasoning_effort": "Reasoning effort",
           "stt_use_home_names": "Use names from my home",
-          "realtime_voice": "Realtime voice"
+          "realtime_voice": "Realtime voice",
+          "music_providers": "Music services for normal music",
+          "music_set_providers": "Music services for DJ sets and mixes"
         },
         "data_description": {
           "prompt": "Instructions for the AI. Supports Jinja2 templates — for example, the HA instance name via ha_name, or the current date via now(). See the README for the full list of variables.",
@@ -88,7 +90,9 @@
           "tts_gain_db": "Raise the volume of spoken replies. 0 = unchanged. Use this if Mistral's voice is too quiet next to other voices. Loud parts are limited softly, so very high values can sound squashed.",
           "reasoning_effort": "How long a reasoning model may think before it answers. 'Lowest' is best for voice. Models without this setting ignore it.",
           "stt_use_home_names": "Sends the names of your areas, floors and the entities exposed to Assist, and stations, playlists and artists from Music Assistant (at most 100) with each voice command, so they are recognized correctly.",
-          "realtime_voice": "Voice of the realtime agent (Home Assistant 2027.1 or newer) and of kiosks that use the realtime relay. 'Automatic' picks a native voice for the language. Normal assistants choose their voice under Settings → Voice assistants."
+          "realtime_voice": "Voice of the realtime agent (Home Assistant 2027.1 or newer) and of kiosks that use the realtime relay. 'Automatic' picks a native voice for the language. Normal assistants choose their voice under Settings → Voice assistants.",
+          "music_providers": "For music through Music Assistant: which services to use for artists, songs, albums and playlists, the preferred one first. Other services are only used when these have nothing. Empty: Music Assistant decides.",
+          "music_set_providers": "Which services to use when you ask for a DJ set, a mix or a festival recording, for example SoundCloud. Empty: Music Assistant decides."
         }
       }
     }
