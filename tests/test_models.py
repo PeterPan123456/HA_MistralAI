@@ -121,6 +121,17 @@ def test_mistral_generations() -> None:
     assert not fixed_temperature("mistral-small-latest")
 
 
+def test_a_language_is_only_sent_to_models_that_take_it() -> None:
+    def model(languages) -> list[dict]:
+        return [{"id": "m", "audio_transcription_capabilities": {"languages": languages}}]
+
+    assert _models.stt_language("m", model(["de", "en"]), "de") == "de"
+    # voxtral-mini-transcribe-realtime-2602 refuses the request otherwise.
+    assert _models.stt_language("m", model([]), "de") is None
+    assert _models.stt_language("m", None, "de") == "de"
+    assert _models.stt_language("m", None, "") is None
+
+
 def test_bias_terms() -> None:
     names = ["Küche", "küche ", object(), "x" * 61, "123", "Hue  Go", "Bad"]
     assert _bias.pick_terms(names) == ["Küche", "Hue Go", "Bad"]

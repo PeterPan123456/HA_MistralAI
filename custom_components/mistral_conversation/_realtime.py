@@ -189,7 +189,9 @@ def _event_error(event: dict[str, Any]) -> HomeAssistantError:
     _LOGGER.warning(
         "Mistral realtime error: code=%s message=%.200s", detail.get("code"), message
     )
-    return mistral_error("realtime_error")
+    err = mistral_error("realtime_error")
+    err.mistral_message = message[:200]
+    return err
 
 
 @asynccontextmanager

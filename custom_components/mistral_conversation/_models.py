@@ -160,6 +160,21 @@ def stt_languages(model: str, models: list[dict[str, Any]] | None) -> list[str]:
     return [code for code in languages if isinstance(code, str) and code]
 
 
+def stt_language(
+    model: str, models: list[dict[str, Any]] | None, language: str | None
+) -> str | None:
+    """*language* if this model takes it, else None: the model detects it.
+
+    An older model without a language setting refuses the whole request.
+    """
+    if not language:
+        return None
+    languages = _capability(model, models, STT).get("languages")
+    if isinstance(languages, list) and language not in languages:
+        return None
+    return language
+
+
 def _without_aliases(
     items: list[dict[str, Any]], rank: Callable[[str], tuple[Any, ...]]
 ) -> list[str]:

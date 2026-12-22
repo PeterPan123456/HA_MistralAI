@@ -1,17 +1,21 @@
 {
   "domain": "mistral_conversation",
   "name": "Mistral AI Conversation",
+  "after_dependencies": [
+    "frontend"
+  ],
   "codeowners": [
     "@PeterPan123456"
   ],
   "config_flow": true,
   "dependencies": [
-    "http"
+    "http",
+    "websocket_api"
   ],
   "documentation": "https://github.com/PeterPan123456/HA_MistralAI",
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/PeterPan123456/HA_MistralAI/issues",
   "requirements": [],
-  "version": "2026.12.1"
+  "version": "2026.12.2"
 }

@@ -14,6 +14,8 @@ custom_components/mistral_conversation/
   _bias.py         names of areas and exposed entities as a spelling hint for STT
   _realtime.py     Mistral's realtime WebSockets (listen, speak), sentence-wise speech
   live.py          realtime agent that hears and speaks itself (HA 2027.1+)
+  model_test.py    model test page: judging, measuring, WebSocket commands, panel
+  www/model-test.js  the page itself (plain JavaScript, no build step; texts en + de)
   relay.py         OpenAI-Realtime-compatible WebSocket for Kiosk Satellite
   repairs.py       fix flow for the retired-model repair issue
   diagnostics.py   diagnostics download (API key redacted)

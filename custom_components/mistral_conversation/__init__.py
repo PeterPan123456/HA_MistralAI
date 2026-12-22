@@ -105,9 +105,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: MistralConfigEntry) -> b
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Imported here: the relay builds on the conversation platform.
+    from .model_test import async_setup_model_test
     from .relay import async_register_relay
 
     async_register_relay(hass)
+    await async_setup_model_test(hass)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
 
     # Retired-model check (MA-14): in the background so startup is not
@@ -170,6 +172,9 @@ async def async_remove_entry(hass: HomeAssistant, entry: MistralConfigEntry) -> 
     Also covers an entry that was never loaded, where unload does not run.
     """
     ir.async_delete_issue(hass, DOMAIN, api_access_issue_id(entry.entry_id))
+    from .model_test import async_remove_model_test
+
+    async_remove_model_test(hass)
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: MistralConfigEntry) -> None:

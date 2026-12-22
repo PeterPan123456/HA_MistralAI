@@ -38,6 +38,7 @@ from homeassistant.util.ulid import ulid_now
 
 from ._bias import async_context_bias
 from ._chat import chat_settings
+from ._models import stt_language
 from ._realtime import Transcriber, cancel_and_wait
 from .api import (
     async_spoken_error,
@@ -369,11 +370,13 @@ class RelaySession:
 
     async def _listen_once(self) -> bool:
         """One transcription session. True when it ended for lack of audio."""
+        runtime = self.entry.runtime_data
+        model = realtime_stt_model(self.entry)
         async with Transcriber.open(
-            self.entry.runtime_data.client,
-            realtime_stt_model(self.entry),
+            runtime.client,
+            model,
             sample_rate=TTS_SAMPLE_RATE,
-            language=self._language,
+            language=stt_language(model, runtime.models, self._language),
             context_bias=async_context_bias(self.hass, self.entry),
             turn_detection=self._turn_detection,
         ) as transcriber:

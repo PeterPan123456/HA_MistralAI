@@ -35,10 +35,11 @@ from ._models import (
     newest_speech_model,
     resolve_stt_model,
     stt_accepts_bias,
+    stt_language,
     stt_languages,
 )
 from ._realtime import ReplayStream, transcribe
-from .api import describe_error, is_unrecoverable, read_json
+from .api import MistralClient, describe_error, is_unrecoverable, read_json
 from .const import CONF_STT_MODEL, DEFAULT_STT_MODEL
 from .entity import STT_DEVICE, MistralEntity
 
@@ -160,7 +161,7 @@ class MistralSTTEntity(MistralEntity, SpeechToTextEntity):
                         model,
                         replay,
                         sample_rate=int(metadata.sample_rate),
-                        language=lang_code or None,
+                        language=stt_language(model, models, lang_code),
                         context_bias=bias if stt_accepts_bias(model, models) else None,
                     )
                 except HomeAssistantError as err:
@@ -194,44 +195,23 @@ class MistralSTTEntity(MistralEntity, SpeechToTextEntity):
             model,
         )
 
-        # HA always delivers raw PCM frames — always wrap in a proper WAV container
-        wav_bytes = _pcm_to_wav(
-            pcm_data,
-            sample_rate=int(metadata.sample_rate),
-            channels=int(metadata.channel),
-            sample_width=int(metadata.bit_rate) // 8,
-        )
-
-        def build_form() -> aiohttp.FormData:
-            # A FormData can only be sent once, so a 429 retry needs a new one.
-            form = aiohttp.FormData()
-            form.add_field(
-                "file",
-                wav_bytes,
-                filename="audio.wav",
-                content_type="application/octet-stream",
-            )
-            form.add_field("model", model)
-            if lang_code:
-                form.add_field("language", lang_code)
-            if stt_accepts_bias(model, models):
-                for term in bias:
-                    form.add_field("context_bias", term)
-            return form
-
         try:
-            # Multipart: the client sends only the Authorization header.
-            async with self._client.transcribe(build_form, model=model) as resp:
-                result = await read_json(resp)
-
+            text = await transcribe_recording(
+                self._client,
+                model,
+                pcm_data,
+                sample_rate=int(metadata.sample_rate),
+                channels=int(metadata.channel),
+                sample_width=int(metadata.bit_rate) // 8,
+                language=stt_language(model, models, lang_code),
+                context_bias=bias if stt_accepts_bias(model, models) else [],
+            )
         except HomeAssistantError as err:
             # The STT API reports failure through the result state, not by
             # raising; the pipeline then tells the user it did not understand.
             _LOGGER.error("Mistral STT request failed: %s", describe_error(err))
             return SpeechResult("", SpeechResultState.ERROR)
-
-        transcript = result.get("text")
-        return self._result(transcript if isinstance(transcript, str) else "")
+        return self._result(text)
 
     @staticmethod
     def _result(text: str) -> SpeechResult:
@@ -242,6 +222,46 @@ class MistralSTTEntity(MistralEntity, SpeechToTextEntity):
 
         _LOGGER.debug("Voxtral transcription: %s", text)
         return SpeechResult(text, SpeechResultState.SUCCESS)
+
+
+async def transcribe_recording(
+    client: MistralClient,
+    model: str,
+    pcm: bytes,
+    *,
+    sample_rate: int,
+    channels: int = 1,
+    sample_width: int = 2,
+    language: str | None = None,
+    context_bias: list[str] | None = None,
+) -> str:
+    """Transcribe a complete recording with an offline model."""
+    # HA always delivers raw PCM frames — always wrap in a proper WAV container
+    wav_bytes = _pcm_to_wav(
+        pcm, sample_rate=sample_rate, channels=channels, sample_width=sample_width
+    )
+
+    def build_form() -> aiohttp.FormData:
+        # A FormData can only be sent once, so a 429 retry needs a new one.
+        form = aiohttp.FormData()
+        form.add_field(
+            "file",
+            wav_bytes,
+            filename="audio.wav",
+            content_type="application/octet-stream",
+        )
+        form.add_field("model", model)
+        if language:
+            form.add_field("language", language)
+        for term in context_bias or []:
+            form.add_field("context_bias", term)
+        return form
+
+    # Multipart: the client sends only the Authorization header.
+    async with client.transcribe(build_form, model=model) as resp:
+        result = await read_json(resp)
+    transcript = result.get("text")
+    return transcript if isinstance(transcript, str) else ""
 
 
 def _pcm_to_wav(

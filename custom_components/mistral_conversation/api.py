@@ -98,6 +98,8 @@ class MistralAPIError(HomeAssistantError):
     mistral_code: str | None = None
     # True for the HTTP 400 of a model that has a fixed temperature.
     refused_temperature: bool = False
+    # Mistral's own explanation, shortened. Only the model test page shows it.
+    mistral_message: str | None = None
 
 
 def mistral_error(key: str, **placeholders: str) -> MistralAPIError:
@@ -204,6 +206,7 @@ async def _raise_for_status(
         )
         err = mistral_error("rate_limited")
         err.mistral_code = code
+        err.mistral_message = message
         raise err
     try:
         body = await resp.text()
@@ -221,6 +224,12 @@ async def _raise_for_status(
     )
     error = mistral_error("api_error", status=str(resp.status))
     error.refused_temperature = resp.status == 400 and "temperature is" in body
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict):
+        error.mistral_message = _clean(parsed.get("message"))
     raise error
 
 
@@ -242,7 +251,7 @@ class MistralClient:
         errors: deque[dict[str, Any]],
         region: str | None = None,
     ) -> None:
-        self._hass = hass
+        self.hass = hass
         self._entry = entry
         self._session = session
         # "global", "eu" or "us"; a missing or unknown value means global.
@@ -301,7 +310,7 @@ class MistralClient:
         if self._refused_issue_raised:
             self._refused_issue_raised = False
             ir.async_delete_issue(
-                self._hass, DOMAIN, api_access_issue_id(self._entry.entry_id)
+                self.hass, DOMAIN, api_access_issue_id(self._entry.entry_id)
             )
 
     def _note_rate_limited(self) -> None:
@@ -321,7 +330,7 @@ class MistralClient:
         ):
             self._refused_issue_raised = True
             ir.async_create_issue(
-                self._hass,
+                self.hass,
                 DOMAIN,
                 api_access_issue_id(self._entry.entry_id),
                 is_fixable=False,
@@ -418,7 +427,7 @@ class MistralClient:
             status = resp.status
             try:
                 await _raise_for_status(
-                    self._hass, self._entry, resp, url, log_context, log_level
+                    self.hass, self._entry, resp, url, log_context, log_level
                 )
             except BaseException:
                 await stack.aclose()
@@ -462,7 +471,7 @@ class MistralClient:
                     status,
                 )
                 if status == 401:
-                    self._entry.async_start_reauth(self._hass)
+                    self._entry.async_start_reauth(self.hass)
                     raise mistral_error("invalid_auth") from None
                 if status == 429:
                     raise mistral_error("rate_limited") from None

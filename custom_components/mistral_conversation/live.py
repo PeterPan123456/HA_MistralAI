@@ -39,6 +39,7 @@ from ._models import (
     newest_speech_model,
     resolve_stt_model,
     resolve_tts_model,
+    stt_language,
 )
 from ._realtime import (
     COMMAND_TIMEOUT,
@@ -212,12 +213,13 @@ async def listen(
 ) -> str:
     """The words of one spoken command; empty when the user said nothing."""
     ended = False
+    model = realtime_stt_model(entry)
 
     async with Transcriber.open(
         entry.runtime_data.client,
-        realtime_stt_model(entry),
+        model,
         sample_rate=audio.pcm_format.sample_rate,
-        language=language,
+        language=stt_language(model, entry.runtime_data.models, language),
         context_bias=context_bias,
         turn_detection=True,
     ) as transcriber:

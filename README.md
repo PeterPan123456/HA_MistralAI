@@ -21,6 +21,7 @@
 > - **Realtime speech-to-text**, about half a second faster per voice command
 > - **A realtime voice agent** for Home Assistant 2027.1 and newer
 > - **Realtime conversations on Kiosk Satellite** (Echo Show, Echo Dot, tablets) that you can talk over
+> - **A [model test page](#model-test)** that compares all models by speed and quality
 > - A German user interface
 >
 > The domain is the same, so it replaces the original and keeps your settings. See [Realtime](#realtime).
@@ -64,14 +65,15 @@ If this integration is useful to you, you can support its development with a cof
    - [Continue conversation](#continue-conversation)
    - [Web search (Beta)](#web-search-beta)
 7. [Realtime](#realtime)
-8. [Controlling devices](#controlling-devices)
-9. [Using as a service action](#using-as-a-service-action)
-10. [Speech recognition (STT)](#speech-recognition-stt)
-11. [Text-to-speech (TTS)](#text-to-speech-tts)
-12. [FAQ](#faq)
-13. [Release Notes](#release-notes)
-14. [Support](#support)
-15. [License](#license)
+8. [Model test](#model-test)
+9. [Controlling devices](#controlling-devices)
+10. [Using as a service action](#using-as-a-service-action)
+11. [Speech recognition (STT)](#speech-recognition-stt)
+12. [Text-to-speech (TTS)](#text-to-speech-tts)
+13. [FAQ](#faq)
+14. [Release Notes](#release-notes)
+15. [Support](#support)
+16. [License](#license)
 
 ---
 
@@ -360,6 +362,22 @@ This has been tested against the development version of Home Assistant 2027.1, n
 3. Tap **Save & Validate**, then pick **OpenAI Realtime** for Assistant 1 or 2.
 
 The model and voice shown in Kiosk Satellite have no effect; the integration's options decide. The Mistral key stays in Home Assistant. Mistral bills realtime transcription for as long as the microphone is open.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
+## Model test
+
+Admins find **Mistral model test** in the sidebar. It runs the models of your account one after the other:
+
+| Tab | What it does | What you see |
+|---|---|---|
+| **Chat models** | Sends 11 smart home requests, some of them tricky (a condition, a correction in mid-sentence, a misheard word, a device that does not exist). The home is made up: nothing in your real home is read or switched. | How many were handled correctly, the time until a command is confirmed and until a question is answered, and every answer under *Details* |
+| **Text-to-speech** | Speaks your text with each model, in the *Streaming* and *Realtime* modes | Time to the first sound, and the result to listen to |
+| **Speech-to-text** | Transcribes a generated voice, the same voice with noise, or your own voice from the microphone (needs HTTPS) | Time until the text is there, and the share of correct words |
+
+**Use** puts a model to work right away. The times include the way from your Home Assistant to Mistral and vary; choose 3 or 5 runs for a fairer comparison. The test is billed like normal use.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

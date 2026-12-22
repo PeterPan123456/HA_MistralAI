@@ -307,6 +307,13 @@ class MistralTTSEntity(MistralEntity, TextToSpeechEntity):
             for voice_id, label in build_voice_list(self._voice_cache or [], language)
         ]
 
+    def voice_name(self, voice: str) -> str:
+        """The name of a voice given by id or preset slug; the id if unknown."""
+        for item in self._voice_cache or []:
+            if voice in (item.get("id"), item.get("slug")):
+                return str(item.get("name") or voice)
+        return voice
+
     async def _async_fetch_voices(self) -> list[dict[str, Any]] | None:
         """Fetch all voices (presets + custom) from the Mistral account.
 
