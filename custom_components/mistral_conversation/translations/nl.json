@@ -48,7 +48,7 @@
     "step": {
       "init": {
         "title": "Mistral AI Conversation instellingen",
-        "description": "Kies de modellen. De lijsten komen uit je Mistral-account, dus nieuwe modellen verschijnen hier zonder update; je kunt ook een model-ID typen. De volgende stap toont de instellingen; zoeken op het web is er alleen voor modellen die dat ondersteunen (Mistral Small, Medium, Large en Mistral 5).",
+        "description": "Kies de modellen. De lijsten komen uit je Mistral-account, dus nieuwe modellen verschijnen hier zonder update; voor het AI-model kun je ook een model-ID typen. De volgende stap toont de instellingen; zoeken op het web is er alleen voor modellen die dat ondersteunen (Mistral Small, Medium, Large en Mistral 5).",
         "data": {
           "model": "AI-model",
           "stt_model": "Spraakherkenningsmodel",

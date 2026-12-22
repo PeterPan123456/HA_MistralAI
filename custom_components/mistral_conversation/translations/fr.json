@@ -48,7 +48,7 @@
     "step": {
       "init": {
         "title": "Paramètres de Mistral AI Conversation",
-        "description": "Choisissez les modèles. Les listes viennent de votre compte Mistral : les nouveaux modèles apparaissent donc ici sans mise à jour ; vous pouvez aussi saisir un identifiant de modèle. L'étape suivante affiche les réglages ; la recherche web n'est proposée que pour les modèles compatibles (Mistral Small, Medium, Large et Mistral 5).",
+        "description": "Choisissez les modèles. Les listes viennent de votre compte Mistral : les nouveaux modèles apparaissent donc ici sans mise à jour ; pour le modèle d'IA, vous pouvez aussi saisir un identifiant. L'étape suivante affiche les réglages ; la recherche web n'est proposée que pour les modèles compatibles (Mistral Small, Medium, Large et Mistral 5).",
         "data": {
           "model": "Modèle d'IA",
           "stt_model": "Modèle de reconnaissance vocale",
