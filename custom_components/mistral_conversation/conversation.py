@@ -26,6 +26,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import MistralConfigEntry
 from ._chat import chat_settings
+from ._music import MusicRooms, async_music_rooms
 from ._trace import SLOW_TOOL_SECONDS, current, shorten, step
 from ._web_search import build_conversation_payload
 from .api import (
@@ -606,6 +607,18 @@ async def _filter_intercepted_tool(
 # Entity
 # ---------------------------------------------------------------------------
 
+def _add_instructions(
+    messages: list[dict[str, Any]], instructions: str
+) -> list[dict[str, Any]]:
+    """Add *instructions* to the system message."""
+    if instructions:
+        if messages and messages[0]["role"] == "system":
+            messages[0]["content"] += f"\n\n{instructions}"
+        else:
+            messages.insert(0, {"role": "system", "content": instructions})
+    return messages
+
+
 def _origin(hass: HomeAssistant, user_input: ConversationInput) -> str:
     """Where a request comes from: the device and its area."""
     device_id = getattr(user_input, "device_id", None)
@@ -847,6 +860,16 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
 
         model = opts.get(CONF_MODEL, DEFAULT_MODEL)
         settings = chat_settings(self._entry)
+        music = (
+            async_music_rooms(
+                self.hass,
+                [tool.name for tool in chat_log.llm_api.tools],
+                user_input.device_id,
+            )
+            if chat_log.llm_api
+            else None
+        )
+        music_prompt = music.prompt() if music else ""
         web_search = opts.get(CONF_WEB_SEARCH, DEFAULT_WEB_SEARCH)
         web_search_mode = opts.get(CONF_WEB_SEARCH_MODE, DEFAULT_WEB_SEARCH_MODE)
         web_search_trigger = opts.get(
@@ -935,7 +958,10 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
         for _iteration in range(MAX_TOOL_ITERATIONS):
             raw_payload: dict[str, Any] = {
                 **settings,
-                "messages": _convert_chat_log_to_messages(chat_log) + injected,
+                "messages": _add_instructions(
+                    _convert_chat_log_to_messages(chat_log), music_prompt
+                )
+                + injected,
                 "stream": True,
             }
             if tools:
@@ -962,6 +988,7 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
                     WEB_SEARCH_TOOL_NAME if offer_web_search_tool else None
                 ),
                 intercepted=captured_searches,
+                **({"music": music} if music else {}),
             )
 
             # The model asked for a web search: service it against the
@@ -1144,6 +1171,7 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
         user_input: ConversationInput,
         intercept_tool: str | None = None,
         intercepted: list[str] | None = None,
+        music: MusicRooms | None = None,
     ) -> None:
         """POST to Mistral, stream deltas into chat_log.
 
@@ -1158,7 +1186,10 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
         ) as resp:
             # Only reading Mistral's stream is translated; errors from HA tools
             # that run while the reply streams pass through unchanged.
-            stream = watch.deltas(translate_stream(_async_stream_delta(resp)))
+            stream = translate_stream(_async_stream_delta(resp))
+            if music is not None:
+                stream = music.fix_calls(stream)
+            stream = watch.deltas(stream)
             if intercept_tool is not None:
                 stream = _filter_intercepted_tool(
                     stream, intercept_tool, intercepted if intercepted is not None else []
