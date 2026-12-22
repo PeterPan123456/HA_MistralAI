@@ -12,20 +12,26 @@ except ImportError:  # pragma: no cover - HA < 2026.9 ships voluptuous only
 from homeassistant import config_entries
 from homeassistant.const import CONF_API_KEY, CONF_LLM_HASS_API
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm, selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from ._models import STT, TTS, chat_model_options, speech_model_options
 from .api import MistralClient
 from .const import (
     API_REGIONS,
-    CHAT_MODELS,
     CONF_API_REGION,
     CONF_MAX_TOKENS,
     CONF_MODEL,
     CONF_PROMPT,
+    CONF_REALTIME_VOICE,
+    CONF_REASONING_EFFORT,
+    CONF_STT_MODEL,
+    CONF_STT_USE_HOME_NAMES,
     CONF_TEMPERATURE,
     CONF_TTS_GAIN_DB,
     CONF_TTS_MODE,
+    CONF_TTS_MODEL,
     CONF_WEB_SEARCH,
     CONF_WEB_SEARCH_MODE,
     CONF_WEB_SEARCH_TRIGGER,
@@ -33,15 +39,22 @@ from .const import (
     DEFAULT_MAX_TOKENS,
     DEFAULT_MODEL,
     DEFAULT_PROMPT,
+    DEFAULT_REALTIME_VOICE,
+    DEFAULT_REASONING_EFFORT,
+    DEFAULT_STT_MODEL,
+    DEFAULT_STT_USE_HOME_NAMES,
     DEFAULT_TEMPERATURE,
     DEFAULT_TTS_GAIN_DB,
     DEFAULT_TTS_MODE,
+    DEFAULT_TTS_MODEL,
     DEFAULT_WEB_SEARCH,
     DEFAULT_WEB_SEARCH_MODE,
     DEFAULT_WEB_SEARCH_TRIGGER,
     DOMAIN,
+    REASONING_EFFORTS,
     TTS_GAIN_DB_MAX,
     TTS_MODES,
+    VOICE_AUTO,
     WEB_SEARCH_MODES,
     supports_web_search,
 )
@@ -78,6 +91,21 @@ def _key_and_region_schema(region: str) -> vol.Schema:
                 )
             ),
         }
+    )
+
+
+def _model_selector(options: list[str], translation_key: str) -> selector.Selector:
+    """A model dropdown that also takes an id that is not in the list."""
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=[
+                selector.SelectOptionDict(value=option, label=option)
+                for option in options
+            ],
+            mode=selector.SelectSelectorMode.DROPDOWN,
+            translation_key=translation_key,
+            custom_value=True,
+        )
     )
 
 
@@ -204,7 +232,10 @@ class MistralConversationConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class MistralOptionsFlow(config_entries.OptionsFlow):
-    """Options in two steps: the model first, then the settings for it (MA-30).
+    """Options in two steps: the models first, then the settings (MA-30).
+
+    The model lists come from the Mistral account, so new models show up
+    without an update; any other model id can be typed in.
 
     Home Assistant cannot show or hide a field while the form is open, so the
     web search fields are only offered in step 2, and only for a model that
@@ -213,29 +244,50 @@ class MistralOptionsFlow(config_entries.OptionsFlow):
 
     def __init__(self) -> None:
         self._model: str = DEFAULT_MODEL
+        self._speech_models: dict[str, str] = {}
+
+    async def _async_models(self) -> list[dict[str, Any]] | None:
+        """The account's models now, else the last known ones, else None."""
+        runtime = getattr(self.config_entry, "runtime_data", None)
+        if runtime is None:
+            return None
+        try:
+            models = await runtime.client.list_models()
+        except HomeAssistantError:
+            models = []
+        if models:
+            runtime.async_set_models(models)
+        return runtime.models
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.ConfigFlowResult:
-        """Step 1: the model."""
+        """Step 1: the models."""
         if user_input is not None:
             self._model = user_input[CONF_MODEL]
+            self._speech_models = {
+                CONF_STT_MODEL: user_input[CONF_STT_MODEL],
+                CONF_TTS_MODEL: user_input[CONF_TTS_MODEL],
+            }
             return await self.async_step_settings()
 
         opts = self.config_entry.options
+        models = await self._async_models()
+        chat = opts.get(CONF_MODEL, DEFAULT_MODEL)
+        stt = opts.get(CONF_STT_MODEL, DEFAULT_STT_MODEL)
+        tts = opts.get(CONF_TTS_MODEL, DEFAULT_TTS_MODEL)
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
                 {
-                    vol.Optional(
-                        CONF_MODEL,
-                        default=opts.get(CONF_MODEL, DEFAULT_MODEL),
-                    ): selector.SelectSelector(
-                        selector.SelectSelectorConfig(
-                            options=CHAT_MODELS,
-                            mode=selector.SelectSelectorMode.DROPDOWN,
-                            translation_key="model",
-                        )
+                    vol.Optional(CONF_MODEL, default=chat): _model_selector(
+                        chat_model_options(models, chat), "model"
+                    ),
+                    vol.Optional(CONF_STT_MODEL, default=stt): _model_selector(
+                        speech_model_options(STT, models, stt), "stt_model"
+                    ),
+                    vol.Optional(CONF_TTS_MODEL, default=tts): _model_selector(
+                        speech_model_options(TTS, models, tts), "tts_model"
                     ),
                 }
             ),
@@ -253,7 +305,7 @@ class MistralOptionsFlow(config_entries.OptionsFlow):
             # Clean up empty LLM API selection
             if not user_input.get(CONF_LLM_HASS_API):
                 user_input.pop(CONF_LLM_HASS_API, None)
-            data = {**user_input, CONF_MODEL: self._model}
+            data: dict[str, Any] = {**user_input, CONF_MODEL: self._model, **self._speech_models}
             if not capable:
                 # Saved as off. Mode and trigger phrases keep their values, so
                 # they come back when a supporting model is chosen again.
@@ -314,6 +366,17 @@ class MistralOptionsFlow(config_entries.OptionsFlow):
                     mode=selector.NumberSelectorMode.BOX,
                 )
             ),
+            # ── Reasoning effort ──────────────────────────────────
+            vol.Optional(
+                CONF_REASONING_EFFORT,
+                default=opts.get(CONF_REASONING_EFFORT, DEFAULT_REASONING_EFFORT),
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=REASONING_EFFORTS,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                    translation_key="reasoning_effort",
+                )
+            ),
         }
 
         if capable:
@@ -362,7 +425,16 @@ class MistralOptionsFlow(config_entries.OptionsFlow):
                 }
             )
 
-        # ── TTS mode (stream vs batch) ────────────────────────
+        # ── Names from the home as a spelling hint for STT ────
+        schema[
+            vol.Optional(
+                CONF_STT_USE_HOME_NAMES,
+                default=opts.get(CONF_STT_USE_HOME_NAMES, DEFAULT_STT_USE_HOME_NAMES),
+            )
+        ] = selector.BooleanSelector()
+
+        # ── TTS mode ──────────────────────────────────────────
+        # 'realtime' sends the reply over a WebSocket while it is written.
         # 'stream' uses Mistral's SSE WAV endpoint with sentence
         # pipelining for low time-to-first-audio. 'batch' issues a
         # single mp3 request. Direct tts.speak service calls
@@ -398,4 +470,33 @@ class MistralOptionsFlow(config_entries.OptionsFlow):
             )
         )
 
+        # ── Voice of the realtime agent and the kiosk relay ───
+        schema[
+            vol.Optional(
+                CONF_REALTIME_VOICE,
+                default=opts.get(CONF_REALTIME_VOICE, DEFAULT_REALTIME_VOICE),
+            )
+        ] = selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=self._voice_options(),
+                mode=selector.SelectSelectorMode.DROPDOWN,
+                translation_key="realtime_voice",
+                custom_value=True,
+            )
+        )
+
         return self.async_show_form(step_id="settings", data_schema=vol.Schema(schema))
+
+    def _voice_options(self) -> list[selector.SelectOptionDict]:
+        """Automatic, then the account's voices, the home's language first."""
+        options = [selector.SelectOptionDict(value=VOICE_AUTO, label=VOICE_AUTO)]
+        runtime = getattr(self.config_entry, "runtime_data", None)
+        entity = runtime.tts_entity if runtime is not None else None
+        if entity is not None:
+            options += [
+                selector.SelectOptionDict(value=voice.voice_id, label=voice.name)
+                for voice in entity.async_get_supported_voices(
+                    self.hass.config.language
+                )
+            ]
+        return options

@@ -21,15 +21,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 from . import MistralConfigEntry
+from ._chat import chat_settings
 from .api import mistral_error, translate_stream
-from .const import (
-    CONF_MAX_TOKENS,
-    CONF_MODEL,
-    CONF_TEMPERATURE,
-    DEFAULT_MAX_TOKENS,
-    DEFAULT_MODEL,
-    DEFAULT_TEMPERATURE,
-)
+from .const import CONF_MODEL, DEFAULT_MODEL
 from .conversation import (
     _async_stream_delta,
     _convert_chat_log_to_messages,
@@ -232,21 +226,14 @@ class MistralAITaskEntity(MistralEntity, AITaskEntity):
         chat_log: conversation.ChatLog,
     ) -> GenDataTaskResult:
         """Generate data from instructions using Mistral."""
-        opts = self._entry.options
-        model = opts.get(CONF_MODEL, DEFAULT_MODEL)
-        max_tokens = int(opts.get(CONF_MAX_TOKENS, DEFAULT_MAX_TOKENS))
-        temperature = max(0.0, min(1.0, float(opts.get(CONF_TEMPERATURE, DEFAULT_TEMPERATURE))))
-
         image_parts = await self._build_image_parts(task)
         messages = _convert_chat_log_to_messages(chat_log)
         if image_parts:
             self._inject_image_parts(messages, image_parts)
 
         payload: dict[str, Any] = _sanitize({
-            "model": model,
+            **chat_settings(self._entry, spoken=False),
             "messages": messages,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
             "stream": True,
         })
         response_format = self._build_response_format(task)

@@ -11,7 +11,8 @@ except ImportError:  # pragma: no cover - HA < 2026.9 ships voluptuous only
 from homeassistant.components.repairs import RepairsFlow
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_MODEL, DEFAULT_MODEL
+from ._models import configured_model
+from .const import CONF_MODEL
 
 if TYPE_CHECKING:
     # Only for type checking: RepairsFlowResult exists from HA 2026.9.
@@ -21,15 +22,18 @@ if TYPE_CHECKING:
 class ModelRetiredRepairFlow(RepairsFlow):
     """Confirm switching the options to the suggested model."""
 
-    def __init__(self, entry_id: str, model: str, replacement: str) -> None:
+    def __init__(
+        self, entry_id: str, model: str, replacement: str, option: str = CONF_MODEL
+    ) -> None:
         self._entry_id = entry_id
         self._model = model
         self._replacement = replacement
+        self._option = option
 
     def _is_stale(self) -> bool:
         """True when the entry is gone or no longer uses the retired model."""
         entry = self.hass.config_entries.async_get_entry(self._entry_id)
-        return entry is None or entry.options.get(CONF_MODEL, DEFAULT_MODEL) != self._model
+        return entry is None or configured_model(entry, self._option) != self._model
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -48,7 +52,7 @@ class ModelRetiredRepairFlow(RepairsFlow):
             if entry is not None and not self._is_stale():
                 # Writing the options reloads the entry, as any options change does.
                 self.hass.config_entries.async_update_entry(
-                    entry, options={**entry.options, CONF_MODEL: self._replacement}
+                    entry, options={**entry.options, self._option: self._replacement}
                 )
             return self.async_create_entry(data={})
         return self.async_show_form(
@@ -69,5 +73,8 @@ async def async_create_fix_flow(
     """Create the fix flow for *issue_id*."""
     assert data is not None
     return ModelRetiredRepairFlow(
-        str(data["entry_id"]), str(data.get("model")), str(data["replacement"])
+        str(data["entry_id"]),
+        str(data.get("model")),
+        str(data["replacement"]),
+        str(data.get("option") or CONF_MODEL),
     )

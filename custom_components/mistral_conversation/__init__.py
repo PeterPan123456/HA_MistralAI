@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import logging
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_API_KEY
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
@@ -59,6 +60,17 @@ class MistralRuntimeData:
     tts_entity: Any | None = field(default=None)
     # Last successful GET /v1/models result; None until fetched.
     models: list[dict[str, Any]] | None = field(default=None)
+    # Called when that list changes, so devices show the model "auto" stands for.
+    model_listeners: list[Callable[[], None]] = field(default_factory=list)
+    # (monotonic time, terms) of the last spelling hint; see _bias.py.
+    bias_terms: tuple[float, list[str]] | None = field(default=None)
+
+    @callback
+    def async_set_models(self, models: list[dict[str, Any]]) -> None:
+        """Store a new model list and tell the entities."""
+        self.models = models
+        for listener in list(self.model_listeners):
+            listener()
 
 
 type MistralConfigEntry = ConfigEntry[MistralRuntimeData]
@@ -92,6 +104,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: MistralConfigEntry) -> b
     )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Imported here: the relay builds on the conversation platform.
+    from .relay import async_register_relay
+
+    async_register_relay(hass)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
 
     # Retired-model check (MA-14): in the background so startup is not

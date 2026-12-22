@@ -2,13 +2,16 @@
   "domain": "mistral_conversation",
   "name": "Mistral AI Conversation",
   "codeowners": [
-    "@SnarfNL"
+    "@PeterPan123456"
   ],
   "config_flow": true,
-  "documentation": "https://github.com/SnarfNL/HA_MistralAI",
+  "dependencies": [
+    "http"
+  ],
+  "documentation": "https://github.com/PeterPan123456/HA_MistralAI",
   "integration_type": "service",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/SnarfNL/HA_MistralAI/issues",
+  "issue_tracker": "https://github.com/PeterPan123456/HA_MistralAI/issues",
   "requirements": [],
-  "version": "2026.11.01"
+  "version": "2026.12.1"
 }

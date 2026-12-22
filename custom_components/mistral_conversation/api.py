@@ -41,7 +41,7 @@ from contextlib import (
     asynccontextmanager,
 )
 from datetime import datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
@@ -52,6 +52,9 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
 from .const import DEFAULT_API_REGION, DEFAULT_MODEL, DOMAIN, REGION_BASES, api_base
+
+if TYPE_CHECKING:
+    from ._realtime import RealtimeSocket
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -77,6 +80,10 @@ _PROBE_FALLBACK_MODEL = "ministral-3b-latest"
 # Last resort when even the translations cannot be loaded.
 _FALLBACK_MESSAGE = "Something went wrong talking to Mistral."
 
+# Seconds between pings on a realtime connection, to notice a dead one. Tests turn
+# it off: aiohttp can leave the timer behind when it closes a connection.
+REALTIME_HEARTBEAT: float | None = 20
+
 # Module-level alias so tests can patch retry waits without touching asyncio.
 _sleep = asyncio.sleep
 
@@ -89,6 +96,8 @@ class MistralAPIError(HomeAssistantError):
     """
 
     mistral_code: str | None = None
+    # True for the HTTP 400 of a model that has a fixed temperature.
+    refused_temperature: bool = False
 
 
 def mistral_error(key: str, **placeholders: str) -> MistralAPIError:
@@ -210,7 +219,9 @@ async def _raise_for_status(
         f" ({log_context})" if log_context else "",
         body,
     )
-    raise mistral_error("api_error", status=str(resp.status))
+    error = mistral_error("api_error", status=str(resp.status))
+    error.refused_temperature = resp.status == 400 and "temperature is" in body
+    raise error
 
 
 class MistralClient:
@@ -244,6 +255,8 @@ class MistralClient:
         self._refused_count = 0
         self._refused_since: datetime | None = None
         self._refused_issue_raised = False
+        # Models that refused a temperature; see chat_completions.
+        self._fixed_temperature: set[str] = set()
 
     def _api_url(self, path: str, version: str) -> str:
         """Use the same (regional) host for every API version."""
@@ -419,10 +432,85 @@ class MistralClient:
         async with stack:
             yield resp
 
-    def chat_completions(
+    @asynccontextmanager
+    async def realtime(
+        self, path: str, *, model: str, source: str
+    ) -> AsyncIterator[RealtimeSocket]:
+        """Open a WebSocket to *path* with the same error handling as ``request``.
+
+        There are no retries: the callers fall back to the HTTP API, which does
+        retry. Errors after the connection is open come from the socket itself.
+        """
+        # Imported here: _realtime imports this module.
+        from ._realtime import RealtimeSocket
+
+        url = self._api_url(path, "v1").replace("http", "ws", 1)
+        status: int | None = None
+        try:
+            try:
+                async with asyncio.timeout(10):
+                    ws = await self._session.ws_connect(
+                        url, params={"model": model}, headers=self._auth, heartbeat=REALTIME_HEARTBEAT
+                    )
+            except aiohttp.WSServerHandshakeError as err:
+                status = err.status
+                # Never the error itself: it holds the request headers.
+                _LOGGER.warning(
+                    "Mistral refused the realtime connection to %s (model=%s): HTTP %s",
+                    url,
+                    model,
+                    status,
+                )
+                if status == 401:
+                    self._entry.async_start_reauth(self._hass)
+                    raise mistral_error("invalid_auth") from None
+                if status == 429:
+                    raise mistral_error("rate_limited") from None
+                raise mistral_error("api_error", status=str(status)) from None
+            except (aiohttp.ClientError, TimeoutError) as err:
+                _LOGGER.warning(
+                    "Realtime connection to %s failed: %s", url, describe_error(err)
+                )
+                raise mistral_error("cannot_connect") from None
+        except HomeAssistantError as err:
+            self.record(source, err, status)
+            if getattr(err, "translation_key", None) == "rate_limited":
+                self._note_rate_limited()
+            raise
+        self._note_success()
+        try:
+            yield RealtimeSocket(ws)
+        finally:
+            await ws.close()
+
+    @asynccontextmanager
+    async def chat_completions(
         self, payload: dict[str, Any], *, source: str
+    ) -> AsyncIterator[Any]:
+        """Streamed chat completion (conversation and AI Task).
+
+        A model that refuses our temperature is asked again without it, and
+        remembered, so a new model like that works without an update.
+        """
+        model = str(payload.get("model"))
+        if model in self._fixed_temperature:
+            payload = {k: v for k, v in payload.items() if k != "temperature"}
+        stack = AsyncExitStack()
+        try:
+            resp = await stack.enter_async_context(self._chat(payload, source))
+        except MistralAPIError as err:
+            if not err.refused_temperature or "temperature" not in payload:
+                raise
+            _LOGGER.info("Model %s has a fixed temperature; not sending ours", model)
+            self._fixed_temperature.add(model)
+            payload = {k: v for k, v in payload.items() if k != "temperature"}
+            resp = await stack.enter_async_context(self._chat(payload, source))
+        async with stack:
+            yield resp
+
+    def _chat(
+        self, payload: dict[str, Any], source: str
     ) -> AbstractAsyncContextManager[Any]:
-        """Streamed chat completion (conversation and AI Task)."""
         return self.request(
             "post",
             "/chat/completions",
@@ -482,7 +570,7 @@ class MistralClient:
         )
 
     def transcribe(
-        self, data_factory: Callable[[], aiohttp.FormData]
+        self, data_factory: Callable[[], aiohttp.FormData], *, model: str = ""
     ) -> AbstractAsyncContextManager[Any]:
         """Speech-to-text upload (multipart)."""
         return self.request(
@@ -492,6 +580,7 @@ class MistralClient:
             source="stt",
             multipart=True,
             data_factory=data_factory,
+            log_context=f"model={model}" if model else "",
         )
 
     async def list_voices(

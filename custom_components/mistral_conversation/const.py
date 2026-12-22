@@ -1,5 +1,7 @@
 """Constants for the Mistral AI Conversation integration."""
 
+import re
+
 DOMAIN = "mistral_conversation"
 
 # ---------------------------------------------------------------------------
@@ -18,12 +20,37 @@ CONF_TTS_MODE = "tts_mode"
 CONF_API_REGION = "api_region"
 
 CONF_TTS_GAIN_DB = "tts_gain_db"
+# Speech models: a model id, or one of the AUTO values below.
+CONF_STT_MODEL = "stt_model"
+CONF_TTS_MODEL = "tts_model"
+# Send the names of exposed entities, areas and floors as a spelling hint.
+CONF_STT_USE_HOME_NAMES = "stt_use_home_names"
+# How long a reasoning model may think before it answers.
+CONF_REASONING_EFFORT = "reasoning_effort"
+# Voice of the realtime agent and the kiosk relay (they have no TTS picker).
+CONF_REALTIME_VOICE = "realtime_voice"
 # Note: device control uses HA's native CONF_LLM_HASS_API from homeassistant.const
 
 # tts_mode values
 TTS_MODE_STREAM = "stream"
 TTS_MODE_BATCH = "batch"
-TTS_MODES = [TTS_MODE_STREAM, TTS_MODE_BATCH]
+#   realtime — text goes over a WebSocket while the model is still writing it:
+#              one intonation for the whole reply, but a slightly later start.
+#              Falls back to "stream" when the socket fails before any audio.
+TTS_MODE_REALTIME = "realtime"
+TTS_MODES = [TTS_MODE_STREAM, TTS_MODE_REALTIME, TTS_MODE_BATCH]
+
+# Speech model values that follow Mistral's releases instead of naming a model.
+MODEL_AUTO = "auto"
+MODEL_AUTO_REALTIME = "auto_realtime"
+
+# Reasoning effort: "lowest" is the least the chosen model accepts.
+REASONING_DEFAULT = "default"
+REASONING_LOWEST = "lowest"
+REASONING_LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+REASONING_EFFORTS = [REASONING_LOWEST, REASONING_DEFAULT, "low", "medium", "high"]
+
+VOICE_AUTO = "auto"
 
 # web_search_mode values
 #   model  — the model decides per turn by calling a `web_search` tool. Keeps
@@ -61,6 +88,11 @@ DEFAULT_TTS_MODE = TTS_MODE_STREAM
 # volume parameter, so the integration scales the audio itself. 0 = unchanged.
 DEFAULT_TTS_GAIN_DB = 0
 TTS_GAIN_DB_MAX = 12
+DEFAULT_STT_MODEL = MODEL_AUTO
+DEFAULT_TTS_MODEL = MODEL_AUTO
+DEFAULT_STT_USE_HOME_NAMES = True
+DEFAULT_REASONING_EFFORT = REASONING_LOWEST
+DEFAULT_REALTIME_VOICE = VOICE_AUTO
 
 DEFAULT_PROMPT = (
     "You are a helpful voice assistant for a smart home called {{ ha_name }}.\n"
@@ -124,6 +156,20 @@ AGENT_CAPABLE_MODELS = [
 ]
 
 
+# Mistral 5 and later name their generalist models mistral-<generation>-<size>;
+# a new generation then has web search without an update here.
+_NUMBERED_GENERALIST = re.compile(r"^mistral-\d+-")
+
+
+def fixed_temperature(model: str) -> bool:
+    """True for models that refuse any temperature but their own (Mistral 5).
+
+    Mistral answers HTTP 400: "temperature is controlled by reasoning_effort
+    for this model". The client also learns this per model (see api.py).
+    """
+    return _NUMBERED_GENERALIST.match(model) is not None
+
+
 def supports_web_search(model: str, region: str | None = None) -> bool:
     """True when *model* can use web search (Agents/Conversations API).
 
@@ -134,18 +180,53 @@ def supports_web_search(model: str, region: str | None = None) -> bool:
     """
     if region not in (None, REGION_GLOBAL):
         return False
-    return any(model.startswith(m) for m in AGENT_CAPABLE_MODELS)
+    return _NUMBERED_GENERALIST.match(model) is not None or any(
+        model.startswith(m) for m in AGENT_CAPABLE_MODELS
+    )
 
 # ---------------------------------------------------------------------------
 # STT
 # ---------------------------------------------------------------------------
+# Used for "auto" only while the account's model list is unknown (see _models.py).
 # Explicit Voxtral 3 IDs: older aliases can still resolve to Voxtral 2.
 STT_MODEL = "voxtral-mini-transcribe-3-0"
+STT_REALTIME_MODEL = "voxtral-mini-transcribe-realtime-3-0"
+# Most names sent as a spelling hint; Mistral shares its context window with them.
+STT_MAX_BIAS_TERMS = 100
 
 # ---------------------------------------------------------------------------
 # TTS
 # ---------------------------------------------------------------------------
 TTS_MODEL = "voxtral-mini-tts-3-0"
+# Mistral generates speech as 16-bit mono PCM at this rate.
+TTS_SAMPLE_RATE = 24_000
+
+# Native Voxtral 3 preset per language, for the "auto" realtime voice.
+# https://docs.mistral.ai/studio/audio/voice-agents/configuration
+DEFAULT_LANGUAGE_VOICES = {
+    "ar": "voice_479",
+    "ca": "voice_3143",
+    "de": "voice_481",
+    "en": "voice_447",
+    "es": "voice_483",
+    "fr": "voice_592",
+    "hi": "voice_3139",
+    "hu": "voice_3146",
+    "it": "voice_482",
+    "ja": "voice_3133",
+    "ko": "voice_3136",
+    "nb": "voice_3134",
+    "nl": "voice_3145",
+    "no": "voice_3134",
+    "pl": "voice_3154",
+    "pt": "voice_480",
+    "ro": "voice_3155",
+    "ru": "voice_3132",
+    "tr": "voice_3138",
+    "uk": "voice_3140",
+    "vi": "voice_3144",
+    "zh": "voice_3142",
+}
 
 # Preserve the existing TTS language choices. Voices have their own accents;
 # the account's presets and custom voices are fetched separately (see

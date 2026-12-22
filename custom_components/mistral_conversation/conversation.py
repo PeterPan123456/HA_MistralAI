@@ -22,6 +22,7 @@ from homeassistant.helpers import intent, llm
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import MistralConfigEntry
+from ._chat import chat_settings
 from ._web_search import build_conversation_payload
 from .api import (
     async_spoken_error,
@@ -32,16 +33,12 @@ from .api import (
     translate_stream,
 )
 from .const import (
-    CONF_MAX_TOKENS,
     CONF_MODEL,
     CONF_PROMPT,
-    CONF_TEMPERATURE,
     CONF_WEB_SEARCH,
     CONF_WEB_SEARCH_MODE,
     CONF_WEB_SEARCH_TRIGGER,
-    DEFAULT_MAX_TOKENS,
     DEFAULT_MODEL,
-    DEFAULT_TEMPERATURE,
     DEFAULT_WEB_SEARCH,
     DEFAULT_WEB_SEARCH_MODE,
     DEFAULT_WEB_SEARCH_TRIGGER,
@@ -64,8 +61,16 @@ async def async_setup_entry(
     config_entry: MistralConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the Mistral AI conversation entity."""
-    async_add_entities([MistralConversationEntity(config_entry)])
+    """Set up the conversation entity, and the realtime agent where HA has it."""
+    # Imported here: live.py builds on this module.
+    from .live import MistralRealtimeEntity, supports_audio_agents
+
+    entities: list[MistralConversationEntity] = [
+        MistralConversationEntity(config_entry)
+    ]
+    if supports_audio_agents():
+        entities.append(MistralRealtimeEntity(config_entry))
+    async_add_entities(entities)
 
 
 # ---------------------------------------------------------------------------
@@ -669,8 +674,7 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
             ]
 
         model = opts.get(CONF_MODEL, DEFAULT_MODEL)
-        max_tokens = int(opts.get(CONF_MAX_TOKENS, DEFAULT_MAX_TOKENS))
-        temperature = max(0.0, min(1.0, float(opts.get(CONF_TEMPERATURE, DEFAULT_TEMPERATURE))))
+        settings = chat_settings(self._entry)
         web_search = opts.get(CONF_WEB_SEARCH, DEFAULT_WEB_SEARCH)
         web_search_mode = opts.get(CONF_WEB_SEARCH_MODE, DEFAULT_WEB_SEARCH_MODE)
         web_search_trigger = opts.get(
@@ -739,7 +743,9 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
                     # a follow-up question has it as context and TTS streams it.
                     async for _content in chat_log.async_add_delta_content_stream(
                         user_input.agent_id,
-                        _single_reply_stream(ws_reply),
+                        self._observe_reply(
+                            user_input, _single_reply_stream(ws_reply)
+                        ),
                     ):
                         pass
                     return conversation.async_get_result_from_chat_log(
@@ -756,10 +762,8 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
 
         for _iteration in range(MAX_TOOL_ITERATIONS):
             raw_payload: dict[str, Any] = {
-                "model": model,
+                **settings,
                 "messages": _convert_chat_log_to_messages(chat_log) + injected,
-                "max_tokens": max_tokens,
-                "temperature": temperature,
                 "stream": True,
             }
             if tools:
@@ -843,6 +847,14 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
         # HA core decides continue_conversation from the chat log (reply ends in
         # a question mark), so the result is returned unchanged.
         return conversation.async_get_result_from_chat_log(user_input, chat_log)
+
+    def _observe_reply(
+        self,
+        user_input: ConversationInput,
+        stream: AsyncIterator[conversation.AssistantContentDeltaDict],
+    ) -> AsyncIterator[conversation.AssistantContentDeltaDict]:
+        """Hook: every reply passes here while it is written (see live.py)."""
+        return stream
 
     # ------------------------------------------------------------------
     # Conversations API for web search
@@ -981,6 +993,6 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
 
             async for _content in chat_log.async_add_delta_content_stream(
                 user_input.agent_id,
-                stream,
+                self._observe_reply(user_input, stream),
             ):
                 pass

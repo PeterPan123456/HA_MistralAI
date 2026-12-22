@@ -219,7 +219,7 @@ async def _options(
 ):
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["step_id"] == "init"
-    assert _fields(result) == {"model"}
+    assert _fields(result) == {"model", "stt_model", "tts_model"}
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"model": model}
     )

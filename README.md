@@ -15,6 +15,16 @@
   [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/SnarfNL)
 </div>
 
+> [!NOTE]
+> **This is a fork of [SnarfNL/HA_MistralAI](https://github.com/SnarfNL/HA_MistralAI)**, which does most of the work here. It adds:
+> - **Model lists from your Mistral account** for chat, speech-to-text *and* text-to-speech, with an *Automatic* choice that follows new Voxtral releases
+> - **Realtime speech-to-text**, about half a second faster per voice command
+> - **A realtime voice agent** for Home Assistant 2027.1 and newer
+> - **Realtime conversations on Kiosk Satellite** (Echo Show, Echo Dot, tablets) that you can talk over
+> - A German user interface
+>
+> The domain is the same, so it replaces the original and keeps your settings. See [Realtime](#realtime).
+
 > [!IMPORTANT]
 > **Mistral's Free plan no longer includes API access (since November 2026).**
 > On a Free plan, requests from this integration fail even though everything looks fine in Mistral's console.
@@ -53,14 +63,15 @@ If this integration is useful to you, you can support its development with a cof
    - [System prompt](#system-prompt)
    - [Continue conversation](#continue-conversation)
    - [Web search (Beta)](#web-search-beta)
-7. [Controlling devices](#controlling-devices)
-8. [Using as a service action](#using-as-a-service-action)
-9. [Speech recognition (STT)](#speech-recognition-stt)
-10. [Text-to-speech (TTS)](#text-to-speech-tts)
-11. [FAQ](#faq)
-12. [Release Notes](#release-notes)
-13. [Support](#support)
-14. [License](#license)
+7. [Realtime](#realtime)
+8. [Controlling devices](#controlling-devices)
+9. [Using as a service action](#using-as-a-service-action)
+10. [Speech recognition (STT)](#speech-recognition-stt)
+11. [Text-to-speech (TTS)](#text-to-speech-tts)
+12. [FAQ](#faq)
+13. [Release Notes](#release-notes)
+14. [Support](#support)
+15. [License](#license)
 
 ---
 
@@ -109,7 +120,7 @@ This integration makes **Mistral AI** available as a fully-featured conversation
 ### Via HACS (recommended)
 
 1. HACS → **Integrations** → ⋮ → **Custom repositories**
-2. URL: `https://github.com/SnarfNL/HA_MistralAI` — category: **Integration**
+2. URL: `https://github.com/PeterPan123456/HA_MistralAI` — category: **Integration**
 3. Search "Mistral AI Conversation" → **Download**
 4. **Fully restart** Home Assistant
 
@@ -216,15 +227,22 @@ Click the integration → **Configure** to change settings.
 | Option | Default | Description |
 |---|---|---|
 | **AI model** | `ministral-8b-latest` | Which Mistral model to use |
+| **Speech-to-text model** | `Automatic` | *Automatic* is the newest Voxtral Mini Transcribe; *Automatic – realtime* transcribes while you talk — see [Realtime](#realtime) |
+| **Text-to-speech model** | `Automatic` | *Automatic* is the newest Voxtral TTS |
 | **System prompt** | See below | Jinja2 template with AI instructions |
 | **Temperature** | `0.7` | Creativity: 0.0 = deterministic, 1.0 = creative |
 | **Max tokens** | `1024` | Maximum response length |
+| **Reasoning effort** | `Lowest` | How long a reasoning model (Mistral 5, Small, Medium, Large) may think before it answers |
+| **Use names from my home** | On | Sends the names of areas, floors and exposed entities (at most 100) with each voice command, so they are recognized |
+| **Realtime voice** | `Automatic` | Voice of the realtime agent and the kiosk relay; *Automatic* picks a native voice for the language |
 | **Control HA** | On | Allow the AI to control exposed devices |
 | **Web search** | Off | Allow the AI to search the web (Beta) |
 | **Web search routing** | `Let the model decide` | How web search is triggered — see below |
 | **Web search trigger phrases** | *(empty)* | Optional phrases that force a web search — see below |
-| **TTS mode** | `Streaming` | `Streaming` (SSE WAV with sentence-level pipelining) or `Batch` (single MP3 request) |
+| **TTS mode** | `Streaming` | `Streaming` (one request per sentence, starts fastest), `Realtime` (one intonation across sentences, starts slightly later) or `Batch` (single MP3 request) |
 ### Available models
+
+The lists come from your Mistral account every time you open the options, so a new model can be chosen on the day it is released. You can also type a model ID that is not listed. The table shows the recommended chat models.
 
 Verified against Mistral's model lineup, September 2026 (Mistral 5 added December 2026). Entries use Mistral's `-latest` aliases, which track the current model automatically as Mistral ships new versions (e.g. `mistral-large-latest` now serves Mistral Large 3); the Mistral 5 entries use their plain IDs, which track the 5.x line — the dated `mistral-5-0-*` aliases are the pinned ones.
 
@@ -316,6 +334,37 @@ users might use `zoek op, zoek online, google`; German users `suche, google`.
 
 ---
 
+## Realtime
+
+There are three ways to use Mistral's realtime APIs. They need the global region for the best choice of models.
+
+### 1. Realtime speech-to-text (any Home Assistant version)
+
+Set **Speech-to-text model** to **Automatic – newest realtime model**. Voxtral then transcribes while you are still talking. Measured in December 2026, the text was there 0.27 s after the end of a 5 second sentence, against 0.74 s for uploading the recording. It costs $0.008 instead of $0.0035 per minute of audio. If the realtime connection fails, the recording is transcribed the normal way.
+
+### 2. Realtime voice agent (Home Assistant 2027.1 or newer)
+
+Home Assistant 2027.1 lets a conversation agent listen and speak itself. On those versions the integration adds **Mistral AI Realtime**, which you can pick as the assistant of a voice satellite (Voice Preview Edition, or Kiosk Satellite as a normal Assist satellite). Voxtral decides by the meaning of what you say when you are done, instead of waiting for a fixed silence. It uses the same model, prompt, tools and web search as the normal agent. You cannot talk over the answer: Home Assistant does not support that yet.
+
+This has been tested against the development version of Home Assistant 2027.1, not yet on a real satellite.
+
+### 3. Realtime conversations on Kiosk Satellite
+
+[Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite) (Echo Show, Echo Dot, tablets) can hold a conversation with an open microphone: no wake word for follow-ups, and you can talk over the answer. It has no Mistral provider, but the integration speaks the protocol of its OpenAI provider:
+
+1. In Home Assistant, open your profile → **Security** → **Long-lived access tokens** → **Create token**.
+2. In Kiosk Satellite, under **Realtime**, open **OpenAI Realtime** and set
+   - **Endpoint:** `ws://YOUR-HOME-ASSISTANT:8123/api/mistral_conversation/realtime` (`wss://` if you use HTTPS)
+   - **API key:** the Home Assistant token (*not* an OpenAI or Mistral key)
+   - **Tools:** **Home Assistant**, which needs the *Model Context Protocol Server* integration
+3. Tap **Save & Validate**, then pick **OpenAI Realtime** for Assistant 1 or 2.
+
+The model and voice shown in Kiosk Satellite have no effect; the integration's options decide. The Mistral key stays in Home Assistant. Mistral bills realtime transcription for as long as the microphone is open.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+---
+
 ## Controlling devices
 
 Enable **Allow AI to control Home Assistant devices** in the options, then expose the entities you want via **Settings → Voice Assistants → Exposed devices**.
@@ -382,7 +431,7 @@ A `stt.mistral_ai_stt_voxtral` entity is registered automatically.
 
 | Property | Value |
 |---|---|
-| Model | Voxtral Mini Transcribe 3 (`voxtral-mini-transcribe-3-0`) |
+| Model | Your choice in the options; the newest Voxtral Mini Transcribe by default |
 | Supported format | WAV (16-bit, 16 kHz, mono PCM) |
 | Languages offered in HA | Arabic, Chinese, Dutch, English, French, German, Hindi, Italian, Japanese, Korean, Portuguese, Russian, Spanish (auto-detect when none is chosen) |
 | Pricing | See [Mistral's current pricing](https://docs.mistral.ai/inference/pricing) |
@@ -420,7 +469,7 @@ Selectable via **Settings → Devices & Services → Mistral AI Conversation →
 
 | Property | Value |
 |---|---|
-| Model | Voxtral TTS 3 (`voxtral-mini-tts-3-0`) |
+| Model | Your choice in the options; the newest Voxtral TTS by default |
 | Stream container | WAV (24 kHz, 16-bit, mono PCM) |
 | Batch container | MP3 (base64-wrapped JSON response) |
 | Languages offered in HA | Arabic, Dutch, English, French, German, Hindi, Italian, Portuguese, Spanish |
@@ -475,8 +524,8 @@ A playground that works in Studio and normal values on the Limits page do not pr
 **Q: STT or TTS fails after upgrading to Voxtral 3.**
 A: Check the Home Assistant log for the HTTP status and the request URL (for
 speech generation it also names the voice), and confirm that your Mistral API key
-has access to `voxtral-mini-transcribe-3-0`
-and `voxtral-mini-tts-3-0`. The integration does not automatically fall back to
+has access to the chosen models, for example `voxtral-mini-transcribe-3-1`
+and `voxtral-mini-tts-3-1`. The integration does not automatically fall back to
 Voxtral 2. If voice loading failed, press **Refresh voices** after resolving the
 connection or account access issue.
 

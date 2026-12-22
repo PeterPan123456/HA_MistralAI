@@ -9,7 +9,12 @@ custom_components/mistral_conversation/
   __init__.py      setup/unload, MistralRuntimeData (entry.runtime_data: client, errors, ...)
   api.py           MistralClient (every Mistral call), error helpers
   entity.py        MistralEntity base class: entry, runtime, client, device info
-  _models.py       model availability, replacement rule, retired-model check
+  _models.py       model lists, "auto" resolution, replacement rule, retired-model check
+  _chat.py         model, length, temperature and reasoning effort of a chat request
+  _bias.py         names of areas and exposed entities as a spelling hint for STT
+  _realtime.py     Mistral's realtime WebSockets (listen, speak), sentence-wise speech
+  live.py          realtime agent that hears and speaks itself (HA 2027.1+)
+  relay.py         OpenAI-Realtime-compatible WebSocket for Kiosk Satellite
   repairs.py       fix flow for the retired-model repair issue
   diagnostics.py   diagnostics download (API key redacted)
   conversation.py  conversation entity, chat_log conversion, SSE parser, web search
@@ -19,7 +24,7 @@ custom_components/mistral_conversation/
   _streaming.py    stdlib-only helpers: sentence splitter, TTS SSE parser
   config_flow.py   config flow, reauth, reconfigure, two-step options flow
   const.py         config keys, defaults, model and voice lists
-  strings.json + translations/{en,nl,fr}.json
+  strings.json + translations/{de,en,nl,fr}.json
 tests/             pytest on real HA (pytest-homeassistant-custom-component); API mocked with aioclient_mock + tests/fixtures
 ```
 
@@ -57,7 +62,7 @@ Write it in English, with: the problem, what changed (plain language, no jargon)
 
 ## Code conventions
 
-- Any text shown in the UI goes in `strings.json` AND all three files in `translations/` (en, nl, fr). Keep keys in sync.
+- Any text shown in the UI goes in `strings.json` AND all four files in `translations/` (de, en, nl, fr). Keep keys in sync.
 - Calls to the Mistral API go through `MistralClient` in `api.py` (`entry.runtime_data.client`); use its methods (`chat_completions`, `speech`, `transcribe`, ...) or `request()`. It handles timeouts, reauth on 401, retries on 429 and translated errors in one place. Read the response with `read_json()` or wrap a stream in `translate_stream()`; code inside the `async with` block is not translated, so errors from HA tools are never blamed on Mistral. Raise user-facing errors with `mistral_error("<key>")`; every key lives in the `exceptions` section of strings.json and all three translations.
 - API keys are checked with `MistralClient.validate_key()` (setup, config flow, reauth, reconfigure), which runs before the entry's runtime data exists; no code calls the session directly. It catches `(aiohttp.ClientError, TimeoutError)` — aiohttp raises `TimeoutError`, which is not a `ClientError`.
 - Never log or format an aiohttp exception with `%r` or `!r`: the repr of `ClientResponseError` contains the request headers, including the API key. Use `describe_error(err)`.
@@ -72,6 +77,10 @@ Write it in English, with: the problem, what changed (plain language, no jargon)
 - STT language comes from `metadata.language` (the voice pipeline), not from an integration option.
 - `GET /v2/audio/voices` uses cursor pagination (`page_size`/`page_token`, following `next_page_token`). Synthesis uses the voice `id` (UUID); preset slugs also work. Voice labels use `type`, `slug` and `languages`, and language matches are listed first without hiding other voices.
 - Streaming TTS is WAV 24 kHz / 16-bit / mono; per-sentence requests are stitched into one stream (one RIFF header, then raw PCM).
+
+- Mistral 5 answers HTTP 400 to any `temperature` other than 1.0. `chat_settings()` leaves it out, and `MistralClient.chat_completions` learns it for other models. Every model accepts its own `reasoning_effort` levels (`reasoning_efforts` in `/v1/models`).
+- Mistral's Voice Agents SDK is not used: it needs LiveKit and PyAudio, which have no wheels for Home Assistant OS (Alpine). It is the same chain of STT, chat model and TTS that `live.py` runs.
+- One HTTP request per sentence starts speaking sooner than the realtime TTS WebSocket (measured: 0.5 s against 0.7–1.0 s), so the realtime agent and the relay use it too.
 
 ## Planning and vocabulary
 - Backlog: GitHub Issues with label `backlog` (source: docs/backlog-and-review/backlog.md). Reference the issue in every PR (`Closes #N`).

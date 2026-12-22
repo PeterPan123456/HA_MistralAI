@@ -130,7 +130,9 @@ async def test_fix_flow_applies_replacement_and_clears_issue(
     await _set_model(hass, entry, "open-mistral-nemo")
     await async_check_model(hass, entry)
     assert await async_setup_component(hass, "repairs", {})
-    manager = hass.data["repairs"]["flow_manager"]
+    data = hass.data["repairs"]
+    # A dict until Home Assistant 2026.12, an object after that.
+    manager = data["flow_manager"] if isinstance(data, dict) else data.flow_manager
 
     result = await manager.async_init(
         DOMAIN, data={"issue_id": issue_id(entry.entry_id)}

@@ -7,6 +7,10 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.mistral_conversation.const import DOMAIN
+from custom_components.mistral_conversation.live import supports_audio_agents
+
+# The realtime agent exists from Home Assistant 2027.1 on.
+REALTIME = {"realtime"} if supports_audio_agents() else set()
 
 
 async def test_device_identifiers_and_unique_ids_unchanged(
@@ -18,19 +22,19 @@ async def test_device_identifiers_and_unique_ids_unchanged(
         (DOMAIN, f"{entry.entry_id}_conversation"),
         (DOMAIN, f"{entry.entry_id}_stt"),
         (DOMAIN, f"{entry.entry_id}_tts"),
-    }
+    } | {(DOMAIN, f"{entry.entry_id}_{suffix}") for suffix in REALTIME}
     assert {d.name for d in devices} == {
         "Mistral AI Conversation",
         "Mistral AI STT",
         "Mistral AI TTS",
-    }
+    } | {"Mistral AI Realtime" for _ in REALTIME}
     unique_ids = {
         e.unique_id
         for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
     }
     assert unique_ids == {
         f"{entry.entry_id}_{suffix}"
-        for suffix in ("conversation", "ai_task", "stt", "tts", "refresh_voices")
+        for suffix in {"conversation", "ai_task", "stt", "tts", "refresh_voices"} | REALTIME
     }
 
 
@@ -43,7 +47,9 @@ async def test_entity_ids_unchanged(
             er.async_get(hass), setup_integration.entry_id
         )
     }
-    assert ids == EXPECTED_ENTITY_IDS
+    assert ids == EXPECTED_ENTITY_IDS | {
+        "conversation.mistral_ai_realtime" for _ in REALTIME
+    }
 
 
 async def test_conversation_device_model_follows_options(

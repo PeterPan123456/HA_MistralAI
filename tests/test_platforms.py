@@ -8,7 +8,7 @@ import wave
 import pytest
 import voluptuous as vol
 from homeassistant.components import ai_task, conversation, stt, tts
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import intent, selector
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -29,7 +29,7 @@ async def test_conversation_text_reply(
 ) -> None:
     aioclient_mock.post(f"{BASE}/chat/completions", text=load_fixture("chat_text.sse"))
     result = await conversation.async_converse(
-        hass, "hoe warm is het?", None, None, "nl", agent_id=AGENT
+        hass, "hoe warm is het?", None, Context(), "nl", agent_id=AGENT
     )
     assert result.response.response_type is intent.IntentResponseType.ACTION_DONE
     assert result.response.speech["plain"]["speech"] == "Het is 21 graden in de woonkamer."
@@ -44,7 +44,7 @@ async def test_conversation_rate_limit_is_spoken(
         f"{BASE}/chat/completions", status=429, headers={"Retry-After": "0"}
     )
     result = await conversation.async_converse(
-        hass, "hallo", None, None, "nl", agent_id=AGENT
+        hass, "hallo", None, Context(), "nl", agent_id=AGENT
     )
     assert result.response.response_type is intent.IntentResponseType.ERROR
     assert (
@@ -151,7 +151,7 @@ async def test_conversation_tool_call_then_reply(
         ),
     )
     result = await conversation.async_converse(
-        hass, "doe de keukenlamp aan", None, None, "nl", agent_id=AGENT
+        hass, "doe de keukenlamp aan", None, Context(), "nl", agent_id=AGENT
     )
     assert result.response.speech["plain"]["speech"] == "Het is 21 graden in de woonkamer."
     second_payload = aioclient_mock.mock_calls[-1][2]
@@ -185,11 +185,11 @@ async def test_conversation_replays_the_reasoning_of_the_previous_turn(
         side_effect=_sequence(reasoning_reply, load_fixture("chat_text.sse")),
     )
     first = await conversation.async_converse(
-        hass, "wie ist heute das wetter", None, None, "nl", agent_id=AGENT
+        hass, "wie ist heute das wetter", None, Context(), "nl", agent_id=AGENT
     )
     assert first.response.speech["plain"]["speech"] == "Heute ist es sonnig."
     await conversation.async_converse(
-        hass, "und morgen?", first.conversation_id, None, "nl", agent_id=AGENT
+        hass, "und morgen?", first.conversation_id, Context(), "nl", agent_id=AGENT
     )
     messages = aioclient_mock.mock_calls[-1][2]["messages"]
     assistant = [m["content"] for m in messages if m["role"] == "assistant"]
@@ -230,7 +230,7 @@ async def test_conversation_model_requested_web_search(
         f"{BASE}/conversations", text=load_fixture("conversation_web_search.json")
     )
     result = await conversation.async_converse(
-        hass, "wat voor weer wordt het morgen?", None, None, "nl", agent_id=AGENT
+        hass, "wat voor weer wordt het morgen?", None, Context(), "nl", agent_id=AGENT
     )
     assert result.response.speech["plain"]["speech"] == "Het is 21 graden in de woonkamer."
     final_payload = aioclient_mock.mock_calls[-1][2]

@@ -1,4 +1,9 @@
-"""Speech-to-Text platform for Mistral AI using Voxtral."""
+"""Speech-to-Text platform for Mistral AI using Voxtral.
+
+An offline model gets the whole recording after the user stopped talking. A
+realtime model gets the audio while the user talks, so the text is there almost
+at once; if that fails, the recording goes to the offline model instead.
+"""
 from __future__ import annotations
 
 import io
@@ -23,10 +28,18 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import MistralConfigEntry
-from .api import describe_error, read_json
-from .const import (
-    STT_MODEL,
+from ._bias import async_context_bias
+from ._models import (
+    OFFLINE,
+    STT,
+    newest_speech_model,
+    resolve_stt_model,
+    stt_accepts_bias,
+    stt_languages,
 )
+from ._realtime import ReplayStream, transcribe
+from .api import describe_error, is_unrecoverable, read_json
+from .const import CONF_STT_MODEL, DEFAULT_STT_MODEL
 from .entity import STT_DEVICE, MistralEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -81,10 +94,25 @@ class MistralSTTEntity(MistralEntity, SpeechToTextEntity):
     def __init__(self, entry: MistralConfigEntry) -> None:
         super().__init__(entry, "stt")
 
+    def _model(self) -> tuple[str, bool]:
+        """``(model id, realtime)`` for the option, "auto" resolved."""
+        runtime = getattr(self._entry, "runtime_data", None)
+        return resolve_stt_model(
+            self._entry.options.get(CONF_STT_MODEL, DEFAULT_STT_MODEL),
+            runtime.models if runtime is not None else None,
+        )
+
+    def _device_model(self) -> str:
+        return self._model()[0]
+
     @property
     def supported_languages(self) -> list[str]:
-        """Expose supported languages so HA can show the language picker."""
-        return [code for code, _ in LANGUAGE_OPTIONS]
+        """Languages for HA's picker: ours plus what Mistral reports."""
+        codes = [code for code, _ in LANGUAGE_OPTIONS]
+        runtime = getattr(self._entry, "runtime_data", None)
+        if runtime is not None:
+            codes += stt_languages(self._model()[0], runtime.models)
+        return list(dict.fromkeys(codes))
 
     @property
     def supported_formats(self) -> list[AudioFormats]:
@@ -111,30 +139,59 @@ class MistralSTTEntity(MistralEntity, SpeechToTextEntity):
         metadata: SpeechMetadata,
         stream: AsyncIterable[bytes],
     ) -> SpeechResult:
-        """Collect raw PCM from HA pipeline, wrap in WAV, transcribe via Voxtral.
+        """Transcribe the voice command via Voxtral.
 
         Language comes from metadata.language, which HA populates from the
         voice assistant pipeline language setting. If empty, Voxtral will
         automatically detect the spoken language.
         """
-        pcm_data = b""
-        async for chunk in stream:
-            pcm_data += chunk
+        # Language is set in the Voice Assistants dialog; empty = auto-detect
+        lang_code = (metadata.language or "").strip()
+        models = self._runtime.models
+        model, realtime = self._model()
+        bias = async_context_bias(self.hass, self._entry)
+
+        replay = ReplayStream(stream)
+        try:
+            if realtime:
+                try:
+                    text = await transcribe(
+                        self._client,
+                        model,
+                        replay,
+                        sample_rate=int(metadata.sample_rate),
+                        language=lang_code or None,
+                        context_bias=bias if stt_accepts_bias(model, models) else None,
+                    )
+                except HomeAssistantError as err:
+                    if is_unrecoverable(err):
+                        _LOGGER.error("Mistral STT failed: %s", describe_error(err))
+                        return SpeechResult("", SpeechResultState.ERROR)
+                    model = newest_speech_model(STT, OFFLINE, models)
+                    _LOGGER.warning(
+                        "Realtime transcription failed (%s); using %s instead",
+                        describe_error(err),
+                        model,
+                    )
+                else:
+                    return self._result(text)
+
+            pcm_data = b"".join([chunk async for chunk in replay])
+        finally:
+            await replay.aclose()
 
         if not pcm_data:
             _LOGGER.warning("STT: received empty audio stream")
             return SpeechResult("", SpeechResultState.ERROR)
 
-        # Language is set in the Voice Assistants dialog; empty = auto-detect
-        lang_code = (metadata.language or "").strip()
-
         _LOGGER.debug(
-            "STT: %d bytes PCM — rate=%s channels=%s bits=%s lang=%s",
+            "STT: %d bytes PCM — rate=%s channels=%s bits=%s lang=%s model=%s",
             len(pcm_data),
             metadata.sample_rate,
             metadata.channel,
             metadata.bit_rate,
             lang_code or "auto",
+            model,
         )
 
         # HA always delivers raw PCM frames — always wrap in a proper WAV container
@@ -154,14 +211,17 @@ class MistralSTTEntity(MistralEntity, SpeechToTextEntity):
                 filename="audio.wav",
                 content_type="application/octet-stream",
             )
-            form.add_field("model", STT_MODEL)
+            form.add_field("model", model)
             if lang_code:
                 form.add_field("language", lang_code)
+            if stt_accepts_bias(model, models):
+                for term in bias:
+                    form.add_field("context_bias", term)
             return form
 
         try:
             # Multipart: the client sends only the Authorization header.
-            async with self._client.transcribe(build_form) as resp:
+            async with self._client.transcribe(build_form, model=model) as resp:
                 result = await read_json(resp)
 
         except HomeAssistantError as err:
@@ -170,8 +230,12 @@ class MistralSTTEntity(MistralEntity, SpeechToTextEntity):
             _LOGGER.error("Mistral STT request failed: %s", describe_error(err))
             return SpeechResult("", SpeechResultState.ERROR)
 
-        text = result.get("text")
-        text = text.strip() if isinstance(text, str) else ""
+        transcript = result.get("text")
+        return self._result(transcript if isinstance(transcript, str) else "")
+
+    @staticmethod
+    def _result(text: str) -> SpeechResult:
+        text = text.strip()
         if not text:
             _LOGGER.warning("Voxtral returned empty transcription")
             return SpeechResult("", SpeechResultState.ERROR)

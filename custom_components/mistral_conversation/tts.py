@@ -1,6 +1,6 @@
 """Text-to-Speech platform for Mistral AI.
 
-Two operating modes selectable via integration options (CONF_TTS_MODE):
+Three operating modes selectable via integration options (CONF_TTS_MODE):
 
 * ``stream``: uses the streaming /v1/audio/speech endpoint with
   ``response_format=wav`` and ``stream=true``. Mistral returns Server-Sent
@@ -18,6 +18,10 @@ Two operating modes selectable via integration options (CONF_TTS_MODE):
   The pipeline keeps up to TTS_MAX_INFLIGHT_SENTENCES Mistral requests in
   flight simultaneously while preserving playback order.
 
+* ``realtime``: sends the reply over a WebSocket while the LLM is still writing
+  it, so the intonation runs across sentences. The first sound comes a little
+  later than with ``stream``. If it fails before any audio, ``stream`` takes over.
+
 * ``batch``: single-shot path that POSTs the full message and waits for the
   whole mp3 (returned as base64 in a JSON body) before yielding any audio.
   ``async_get_tts_audio`` always uses this path regardless of the setting,
@@ -25,7 +29,7 @@ Two operating modes selectable via integration options (CONF_TTS_MODE):
   ``batch``, ``async_stream_tts_audio`` also delegates here via the base
   class default implementation.
 
-Both modes support an optional volume boost (CONF_TTS_GAIN_DB, 0 = off).
+All modes support an optional volume boost (CONF_TTS_GAIN_DB, 0 = off).
 Mistral has no volume parameter, so the 16-bit PCM is scaled here with a soft
 limiter. Streaming scales every sentence's PCM after its WAV header; batch asks
 for wav instead of mp3, scales it in the executor and returns wav.
@@ -40,7 +44,7 @@ import logging
 import struct
 import time
 import wave
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterable
 from typing import Any
 
 from homeassistant.components.tts import (
@@ -55,6 +59,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import MistralConfigEntry
+from ._models import resolve_tts_model, tts_speaks_realtime
+from ._realtime import ReplayStream, speak_realtime, wav_stream_header
 from ._streaming import (
     PcmGain,
     apply_gain,
@@ -74,8 +80,10 @@ from .api import (
 from .const import (
     CONF_TTS_GAIN_DB,
     CONF_TTS_MODE,
+    CONF_TTS_MODEL,
     DEFAULT_TTS_GAIN_DB,
     DEFAULT_TTS_MODE,
+    DEFAULT_TTS_MODEL,
     DEFAULT_TTS_VOICE,
     TTS_GAIN_DB_MAX,
     TTS_INTER_SENTENCE_SILENCE_BYTES,
@@ -83,7 +91,7 @@ from .const import (
     TTS_MAX_INFLIGHT_SENTENCES,
     TTS_MIN_SENTENCE_CHARS,
     TTS_MODE_BATCH,
-    TTS_MODEL,
+    TTS_MODE_REALTIME,
     TTS_WAV_HEADER_SIZE,
 )
 from .entity import TTS_DEVICE, MistralEntity
@@ -205,6 +213,17 @@ class MistralTTSEntity(MistralEntity, TextToSpeechEntity):
         self._voice_cache: list[dict[str, Any]] | None = None
         # The "boost not applied" warning is logged once per entity.
         self._gain_skip_logged = False
+
+    def _model(self) -> str:
+        """The configured model, with "auto" resolved to the newest one."""
+        runtime = getattr(self._entry, "runtime_data", None)
+        return resolve_tts_model(
+            self._entry.options.get(CONF_TTS_MODEL, DEFAULT_TTS_MODEL),
+            runtime.models if runtime is not None else None,
+        )
+
+    def _device_model(self) -> str:
+        return self._model()
 
     def _gain_db(self) -> float:
         """The configured volume boost in dB, clamped to 0..TTS_GAIN_DB_MAX."""
@@ -358,7 +377,7 @@ class MistralTTSEntity(MistralEntity, TextToSpeechEntity):
         # so ask for wav; without one nothing changes (mp3).
         gain_db = self._gain_db()
         payload = {
-            "model": TTS_MODEL,
+            "model": self._model(),
             "input": message,
             "voice_id": voice,
             "response_format": "wav" if gain_db > 0 else "mp3",
@@ -410,17 +429,51 @@ class MistralTTSEntity(MistralEntity, TextToSpeechEntity):
 
         voice = request.options.get("voice") or DEFAULT_TTS_VOICE
 
-        return TTSAudioResponse(
-            extension="wav",
-            data_gen=self._pipelined_stream(request.message_gen, voice),
-        )
+        if mode == TTS_MODE_REALTIME and tts_speaks_realtime(
+            self._model(), self._runtime.models
+        ):
+            data_gen = self._realtime_stream(request.message_gen, voice)
+        else:
+            data_gen = self._pipelined_stream(request.message_gen, voice)
+        return TTSAudioResponse(extension="wav", data_gen=data_gen)
+
+    async def _realtime_stream(
+        self, message_gen: AsyncGenerator[str], voice: str
+    ) -> AsyncGenerator[bytes]:
+        """Speak the reply while it is written; WAV header first, then PCM."""
+        replay = ReplayStream(message_gen)
+        gain = PcmGain(self._gain_db())
+        started = False
+        try:
+            try:
+                async for pcm in speak_realtime(
+                    self._runtime.client, self._model(), voice, replay
+                ):
+                    if not started:
+                        started = True
+                        yield wav_stream_header()
+                    if audio := gain.process(pcm):
+                        yield audio
+                return
+            except HomeAssistantError as err:
+                # Once something was played, starting over would repeat it.
+                if started or is_unrecoverable(err):
+                    raise
+                _LOGGER.warning(
+                    "Realtime speech failed (%s); speaking sentence by sentence",
+                    describe_error(err),
+                )
+            async for chunk in self._pipelined_stream(replay, voice):
+                yield chunk
+        finally:
+            await replay.aclose()
 
     # ------------------------------------------------------------------
     # Pipelined per-sentence streaming engine
     # ------------------------------------------------------------------
     async def _pipelined_stream(
         self,
-        message_gen: AsyncGenerator[str],
+        message_gen: AsyncIterable[str],
         voice: str,
     ) -> AsyncGenerator[bytes]:
         """Aggressive sentence-pipelined TTS generator.
@@ -631,7 +684,7 @@ class MistralTTSEntity(MistralEntity, TextToSpeechEntity):
         lines emitted by the worker; logic does not depend on it.
         """
         payload = {
-            "model": TTS_MODEL,
+            "model": self._model(),
             "input": text,
             "voice_id": voice,
             "response_format": "wav",

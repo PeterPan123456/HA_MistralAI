@@ -48,12 +48,16 @@
     "step": {
       "init": {
         "title": "Mistral AI Conversation instellingen",
-        "description": "Kies eerst het model. De volgende stap toont de instellingen voor dat model; zoeken op het web is alleen beschikbaar bij modellen die dat ondersteunen (Mistral Small, Medium en Large).",
+        "description": "Kies de modellen. De lijsten komen uit je Mistral-account, dus nieuwe modellen verschijnen hier zonder update; je kunt ook een model-ID typen. De volgende stap toont de instellingen; zoeken op het web is er alleen voor modellen die dat ondersteunen (Mistral Small, Medium, Large en Mistral 5).",
         "data": {
-          "model": "AI-model"
+          "model": "AI-model",
+          "stt_model": "Spraakherkenningsmodel",
+          "tts_model": "Spraakuitvoermodel"
         },
         "data_description": {
-          "model": "Welk Mistral-model wordt gebruikt. Ministral-8b is aanbevolen voor home automation: snel, goedkoop en sterk in opdrachten uitvoeren. Ministral-14b is nieuw (dec. 2025) en het sterkste van de kleine edge-modellen. Let op: met een gratis/Experiment-API-key lopen vooral de duurdere modellen (Medium, Large) het snelst tegen rate limits aan — zie de opmerking per model hieronder."
+          "model": "Welk Mistral-model wordt gebruikt. Ministral-8b is aanbevolen voor home automation: snel, goedkoop en sterk in opdrachten uitvoeren. Ministral-14b is nieuw (dec. 2025) en het sterkste van de kleine edge-modellen. Let op: met een gratis/Experiment-API-key lopen vooral de duurdere modellen (Medium, Large) het snelst tegen rate limits aan — zie de opmerking per model hieronder.",
+          "stt_model": "'Automatisch' gebruikt altijd de nieuwste Voxtral Mini Transcribe. Een realtime-model schrijft al mee terwijl je praat, dus het antwoord komt sneller; het kost meer per minuut. Als realtime mislukt, neemt het nieuwste gewone model het over.",
+          "tts_model": "'Automatisch' gebruikt altijd het nieuwste Voxtral TTS-model."
         }
       },
       "settings": {
@@ -67,18 +71,24 @@
           "web_search_mode": "Webzoeken-routering",
           "web_search_trigger": "Triggerwoorden voor webzoeken (optioneel)",
           "tts_mode": "Tekst-naar-spraak modus",
-          "tts_gain_db": "Volumeverhoging tekst-naar-spraak"
+          "tts_gain_db": "Volumeverhoging tekst-naar-spraak",
+          "reasoning_effort": "Denkinspanning",
+          "stt_use_home_names": "Namen uit mijn huis gebruiken",
+          "realtime_voice": "Realtime-stem"
         },
         "data_description": {
           "prompt": "Instructies voor de AI. Ondersteunt Jinja2 templates — bijvoorbeeld de HA-instantienaam via ha_name, of de huidige datum via now(). Zie de README voor de volledige lijst met variabelen.",
           "llm_hass_api": "Selecteer welke Home Assistant API de AI mag gebruiken om apparaten te bedienen. 'Assist' stelt dezelfde entiteiten beschikbaar als de ingebouwde spraakassistent.",
-          "temperature": "0 = deterministisch, 1 = creatief. Mistral bereik: 0.0–1.0.",
+          "temperature": "0 = deterministisch, 1 = creatief. Mistral bereik: 0.0–1.0. Mistral 5 heeft een vaste temperatuur en negeert dit.",
           "max_tokens": "Maximale lengte van het AI-antwoord in tokens.",
           "web_search": "Als ingeschakeld kan de AI het web doorzoeken voor actuele informatie. Gebruikt Mistral's Conversations API (beta). Vereist een model dat agents ondersteunt (mistral-5-nano, mistral-5-flash, mistral-small-latest, mistral-medium-latest of mistral-large-latest).",
           "web_search_mode": "'Laat het model beslissen' (aanbevolen): de AI zoekt alleen wanneer dat nodig is en kan in dezelfde opdracht nog steeds je apparaten bedienen. 'Altijd zoeken': elke opdracht gaat via de Conversations API — langzamer, en apparaatbesturing werkt dan niet.",
           "web_search_trigger": "Optioneel. Door komma's gescheiden zinnen, bijvoorbeeld 'zoek op, zoek online, google'. Als dit is ingevuld, gaat dit vóór de routering: alleen opdrachten die met zo'n zin beginnen zoeken op het web (de zin zelf wordt uit de zoekopdracht gehaald), alle andere opdrachten zoeken nooit. Laat leeg om de routering te laten beslissen.",
-          "tts_mode": "Streaming: lage latentie via SSE WAV met pipelining per zin. Batch: één enkele mp3-aanvraag, hogere latentie maar kleinere antwoorden cachen goed. De tts.speak service gebruikt altijd batch.",
-          "tts_gain_db": "Verhoog het volume van gesproken antwoorden. 0 = ongewijzigd. Gebruik dit als de stem van Mistral te zacht is naast andere stemmen. Luide delen worden zacht begrensd, dus zeer hoge waarden kunnen samengedrukt klinken."
+          "tts_mode": "Streaming (aanbevolen): één verzoek per zin, het eerste geluid komt het snelst. Realtime: het antwoord wordt verstuurd terwijl de AI het nog schrijft, wat één natuurlijke intonatie over de zinnen geeft maar iets later begint; bij problemen neemt streaming het over. Batch: één mp3-verzoek, trager maar goed te cachen. De service tts.speak gebruikt altijd batch.",
+          "tts_gain_db": "Verhoog het volume van gesproken antwoorden. 0 = ongewijzigd. Gebruik dit als de stem van Mistral te zacht is naast andere stemmen. Luide delen worden zacht begrensd, dus zeer hoge waarden kunnen samengedrukt klinken.",
+          "reasoning_effort": "Hoe lang een redenerend model mag nadenken voordat het antwoordt. 'Laagste' is het beste voor spraak. Modellen zonder deze instelling negeren haar.",
+          "stt_use_home_names": "Stuurt de namen van je ruimtes, verdiepingen en de entiteiten die voor Assist zijn vrijgegeven (maximaal 100) mee met elk spraakcommando, zodat ze goed worden herkend.",
+          "realtime_voice": "Stem van de realtime-agent (Home Assistant 2027.1 of nieuwer) en van kiosken die het realtime-relay gebruiken. 'Automatisch' kiest een moedertaalstem. Gewone assistenten kiezen hun stem onder Instellingen → Spraakassistenten."
         }
       }
     }
@@ -87,7 +97,8 @@
     "tts_mode": {
       "options": {
         "stream": "Streaming",
-        "batch": "Batch"
+        "batch": "Batch",
+        "realtime": "Realtime (één intonatie over de zinnen)"
       }
     },
     "web_search_mode": {
@@ -113,6 +124,31 @@
         "global": "Wereldwijd (api.mistral.ai)",
         "eu": "EU (api.eu.mistral.ai)",
         "us": "VS (api.us.mistral.ai)"
+      }
+    },
+    "stt_model": {
+      "options": {
+        "auto": "Automatisch – nieuwste model",
+        "auto_realtime": "Automatisch – nieuwste realtime-model (snelst)"
+      }
+    },
+    "tts_model": {
+      "options": {
+        "auto": "Automatisch – nieuwste model"
+      }
+    },
+    "reasoning_effort": {
+      "options": {
+        "lowest": "Laagste dat het model toestaat (aanbevolen)",
+        "default": "Standaard van het model",
+        "low": "Laag",
+        "medium": "Gemiddeld",
+        "high": "Hoog"
+      }
+    },
+    "realtime_voice": {
+      "options": {
+        "auto": "Automatisch (past bij de taal)"
       }
     }
   },
@@ -156,6 +192,9 @@
     },
     "web_search_unavailable": {
       "message": "Zoeken op internet lukt nu niet. Probeer het zo nog eens."
+    },
+    "realtime_error": {
+      "message": "De realtime-verbinding met Mistral is mislukt."
     }
   },
   "issues": {

@@ -1,0 +1,217 @@
+{
+  "title": "Mistral AI Conversation",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Mit Mistral AI verbinden",
+        "description": "Gib deinen Mistral-AI-API-Schlüssel ein. Du kannst ihn unter [console.mistral.ai]({api_key_url}) erstellen.",
+        "data": {
+          "api_key": "API-Schlüssel",
+          "api_region": "Region"
+        },
+        "data_description": {
+          "api_region": "Wo Mistral deine Anfragen verarbeitet. „Global“ ist der Standard. Die Optionen EU und USA nutzen regionale Inferenz: Sie kosten das 1,1-Fache, bieten nur die dort gehosteten Modelle (die Modellliste kann abweichen), und die Websuche ist nicht verfügbar. Dein API-Schlüssel wird in der gewählten Region geprüft."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Erneut bei Mistral AI anmelden",
+        "description": "Dein API-Schlüssel ist nicht mehr gültig. Bitte gib einen neuen ein.",
+        "data": {
+          "api_key": "API-Schlüssel"
+        }
+      },
+      "reconfigure": {
+        "title": "API-Schlüssel oder Region von Mistral AI ändern",
+        "description": "Gib den API-Schlüssel ein und wähle die Region. Die Integration startet damit neu; deine Einstellungen bleiben erhalten.",
+        "data": {
+          "api_key": "API-Schlüssel",
+          "api_region": "Region"
+        },
+        "data_description": {
+          "api_region": "Wo Mistral deine Anfragen verarbeitet. „Global“ ist der Standard. Die Optionen EU und USA nutzen regionale Inferenz: Sie kosten das 1,1-Fache, bieten nur die dort gehosteten Modelle (die Modellliste kann abweichen), und die Websuche ist nicht verfügbar. Dein API-Schlüssel wird in der gewählten Region geprüft."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Verbindung nicht möglich. Prüfe deine Internetverbindung.",
+      "invalid_auth": "Ungültiger API-Schlüssel. Bitte prüfe ihn unter console.mistral.ai.",
+      "no_api_access": "Mistral hat eine Testanfrage abgelehnt (HTTP 429). Dein Mistral-Konto hat wahrscheinlich keinen API-Zugang: Aktiviere in der Mistral-Konsole die nutzungsbasierte Abrechnung, lade Guthaben auf und versuche es erneut.",
+      "unknown": "Unerwarteter Fehler. Einzelheiten stehen im Home-Assistant-Protokoll."
+    },
+    "abort": {
+      "already_configured": "Mistral AI Conversation ist bereits eingerichtet.",
+      "reauth_successful": "Die erneute Anmeldung war erfolgreich.",
+      "reconfigure_successful": "Die Verbindungseinstellungen wurden geändert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Einstellungen für Mistral AI Conversation",
+        "description": "Wähle die Modelle. Die Listen kommen aus deinem Mistral-Konto, neue Modelle erscheinen hier also ohne Update; du kannst auch eine Modell-ID eintippen. Der nächste Schritt zeigt die Einstellungen; die Websuche gibt es nur bei Modellen, die sie unterstützen (Mistral Small, Medium, Large und Mistral 5).",
+        "data": {
+          "model": "KI-Modell",
+          "stt_model": "Spracherkennungsmodell (STT)",
+          "tts_model": "Sprachausgabemodell (TTS)"
+        },
+        "data_description": {
+          "model": "Welches Mistral-Modell antwortet. Für die Haussteuerung ist Ministral 8B empfohlen: schnell, günstig und zuverlässig beim Befolgen von Anweisungen.",
+          "stt_model": "„Automatisch“ nutzt immer das neueste Voxtral Mini Transcribe. Ein Realtime-Modell schreibt schon mit, während du sprichst, dadurch kommt die Antwort schneller; es kostet pro Minute mehr. Fällt Realtime aus, übernimmt das neueste normale Modell.",
+          "tts_model": "„Automatisch“ nutzt immer das neueste Voxtral-TTS-Modell."
+        }
+      },
+      "settings": {
+        "title": "Einstellungen für dieses Modell",
+        "data": {
+          "prompt": "System-Prompt",
+          "llm_hass_api": "Home Assistant steuern",
+          "temperature": "Temperatur (Kreativität)",
+          "max_tokens": "Maximale Tokens pro Antwort",
+          "web_search": "Websuche aktivieren (Beta)",
+          "web_search_mode": "Steuerung der Websuche",
+          "web_search_trigger": "Auslösephrasen für die Websuche (optional)",
+          "tts_mode": "Modus der Sprachausgabe",
+          "tts_gain_db": "Lautstärkeanhebung der Sprachausgabe",
+          "reasoning_effort": "Denkaufwand",
+          "stt_use_home_names": "Namen aus meinem Zuhause verwenden",
+          "realtime_voice": "Realtime-Stimme"
+        },
+        "data_description": {
+          "prompt": "Anweisungen für die KI. Unterstützt Jinja2-Vorlagen, zum Beispiel den Namen der HA-Instanz über ha_name oder das aktuelle Datum über now(). Die vollständige Liste steht in der README.",
+          "llm_hass_api": "Wähle, über welche Home-Assistant-APIs die KI deine Geräte steuern darf. „Assist“ gibt dieselben Entitäten frei wie der eingebaute Sprachassistent.",
+          "temperature": "0 = immer gleich, 1 = kreativ. Bereich bei Mistral: 0,0–1,0. Mistral 5 hat eine feste Temperatur und ignoriert diesen Wert.",
+          "max_tokens": "Maximale Länge der KI-Antwort in Tokens.",
+          "web_search": "Wenn aktiviert, kann die KI im Web nach aktuellen Informationen suchen. Nutzt Mistrals Conversations API (Beta) und braucht ein Modell, das Agenten unterstützt. Siehe unten „Steuerung der Websuche“: Mit „Immer suchen“ läuft jede Anfrage über die langsamere Conversations API, und die Gerätesteuerung ist dabei nicht verfügbar.",
+          "web_search_mode": "„Das Modell entscheiden lassen“ (empfohlen): Die KI sucht nur, wenn sie es für nötig hält, und kann in derselben Runde weiterhin Geräte steuern. „Immer suchen“: Jede Anfrage läuft über die Conversations API – langsamer und ohne Gerätesteuerung.",
+          "web_search_trigger": "Optional. Durch Kommas getrennte Phrasen, zum Beispiel „suche nach, schau nach, google“. Sind welche eingetragen, haben sie Vorrang vor der Steuerung oben: Nur Befehle, die mit einer dieser Phrasen beginnen, suchen im Web (die Phrase selbst wird entfernt), alle anderen nie. Leer lassen, damit die Steuerung oben entscheidet.",
+          "tts_mode": "Streaming (empfohlen): eine Anfrage pro Satz, der erste Ton kommt am schnellsten. Realtime: Die Antwort wird gesendet, während die KI sie noch schreibt – das ergibt eine durchgehende, natürliche Betonung, beginnt aber etwas später; bei Problemen übernimmt Streaming. Batch: eine einzige mp3-Anfrage, langsamer, aber gut cachebar. Der Dienst tts.speak nutzt immer Batch.",
+          "tts_gain_db": "Hebt die Lautstärke gesprochener Antworten an. 0 = unverändert. Nützlich, wenn Mistrals Stimme leiser ist als andere. Laute Stellen werden sanft begrenzt, sehr hohe Werte können daher gepresst klingen.",
+          "reasoning_effort": "Wie lange ein Reasoning-Modell nachdenken darf, bevor es antwortet. Für Sprache ist „Niedrigster“ am besten. Modelle ohne diese Einstellung ignorieren sie.",
+          "stt_use_home_names": "Sendet die Namen deiner Bereiche, Etagen und der für Assist freigegebenen Entitäten (höchstens 100) mit jedem Sprachbefehl, damit sie richtig erkannt werden.",
+          "realtime_voice": "Stimme des Realtime-Agenten (ab Home Assistant 2027.1) und von Kiosken, die das Realtime-Relay nutzen. „Automatisch“ wählt eine muttersprachliche Stimme. Normale Assistenten wählen ihre Stimme unter Einstellungen → Sprachassistenten."
+        }
+      }
+    }
+  },
+  "selector": {
+    "tts_mode": {
+      "options": {
+        "stream": "Streaming (empfohlen)",
+        "batch": "Batch",
+        "realtime": "Realtime (durchgehende Betonung)"
+      }
+    },
+    "web_search_mode": {
+      "options": {
+        "model": "Das Modell entscheiden lassen (empfohlen)",
+        "always": "Immer suchen (alt, langsamer)"
+      }
+    },
+    "model": {
+      "options": {
+        "ministral-3b-latest": "Ministral 3B – am schnellsten und günstigsten, einfache Befehle",
+        "ministral-8b-latest": "Ministral 8B – empfohlen für HA",
+        "ministral-14b-latest": "Ministral 14B – stärkstes kleines Modell",
+        "mistral-5-nano": "Mistral 5 Nano – neu (Dez. 2026), schnell und günstig, mit Websuche",
+        "mistral-small-latest": "Mistral Small – Balance aus Tempo und Qualität, mit Websuche",
+        "mistral-5-flash": "Mistral 5 Flash – neu (Dez. 2026), stark bei komplexen Aufgaben",
+        "mistral-medium-latest": "Mistral Medium – teurer, mit Websuche",
+        "mistral-large-latest": "Mistral Large – am leistungsfähigsten, teurer"
+      }
+    },
+    "api_region": {
+      "options": {
+        "global": "Global (api.mistral.ai)",
+        "eu": "EU (api.eu.mistral.ai)",
+        "us": "USA (api.us.mistral.ai)"
+      }
+    },
+    "stt_model": {
+      "options": {
+        "auto": "Automatisch – neuestes Modell",
+        "auto_realtime": "Automatisch – neuestes Realtime-Modell (am schnellsten)"
+      }
+    },
+    "tts_model": {
+      "options": {
+        "auto": "Automatisch – neuestes Modell"
+      }
+    },
+    "reasoning_effort": {
+      "options": {
+        "lowest": "Niedrigster, den das Modell erlaubt (empfohlen)",
+        "default": "Vorgabe des Modells",
+        "low": "Niedrig",
+        "medium": "Mittel",
+        "high": "Hoch"
+      }
+    },
+    "realtime_voice": {
+      "options": {
+        "auto": "Automatisch (passend zur Sprache)"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "refresh_voices": {
+        "name": "Stimmen aktualisieren"
+      }
+    }
+  },
+  "exceptions": {
+    "voices_refresh_failed": {
+      "message": "Die Stimmen konnten nicht aktualisiert werden. Einzelheiten stehen im Home-Assistant-Protokoll."
+    },
+    "invalid_auth": {
+      "message": "Der Mistral-API-Schlüssel ist ungültig. Bitte gib ihn in Home Assistant neu ein."
+    },
+    "rate_limited": {
+      "message": "Mistral hat die Anfrage wegen eines Limits abgelehnt. Wenn das öfter passiert, prüfe die Abrechnung bei Mistral."
+    },
+    "cannot_connect": {
+      "message": "Mistral ist gerade nicht erreichbar."
+    },
+    "api_error": {
+      "message": "Mistral hat einen Fehler gemeldet (HTTP {status})."
+    },
+    "empty_response": {
+      "message": "Mistral hat eine leere Antwort geschickt."
+    },
+    "json_parse_error": {
+      "message": "Die Antwort von Mistral war kein gültiges JSON."
+    },
+    "structure_mismatch": {
+      "message": "Die Antwort von Mistral passte nicht zur gewünschten Struktur."
+    },
+    "unexpected_error": {
+      "message": "Bei der Verbindung mit Mistral ist etwas schiefgelaufen."
+    },
+    "invalid_response": {
+      "message": "Die Antwort von Mistral konnte nicht gelesen werden."
+    },
+    "web_search_unavailable": {
+      "message": "Die Websuche ist gerade nicht verfügbar. Versuche es gleich noch einmal."
+    },
+    "realtime_error": {
+      "message": "Die Realtime-Verbindung zu Mistral ist fehlgeschlagen."
+    }
+  },
+  "issues": {
+    "api_access_refused": {
+      "title": "Mistral lehnt alle Anfragen ab",
+      "description": "Seit einigen Minuten schlägt jede Anfrage an Mistral mit einem Limit-Fehler (HTTP 429) fehl. Seit November 2026 enthält Mistrals Free-Plan keinen API-Zugang mehr: Aktiviere in der Mistral-Konsole die nutzungsbasierte Abrechnung, lade Guthaben auf und teste dann deinen Schlüssel. Eine echte Überlastung geht von selbst vorbei; diese Meldung verschwindet nach der nächsten erfolgreichen Anfrage."
+    },
+    "model_retired": {
+      "title": "Das Mistral-Modell {model} ist nicht mehr verfügbar",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Zu {replacement} wechseln?",
+            "description": "Mistral bietet das Modell {model} nicht mehr an, der Assistent kann damit also nicht antworten. Wähle „Senden“, um zu {replacement} zu wechseln. Du kannst später in den Optionen der Integration ein anderes Modell wählen."
+          }
+        }
+      }
+    }
+  }
+}

@@ -5,7 +5,18 @@ All notable changes to this project are documented here.
 Versions before 2026.05 used `vX.Y.Z` numbering; from 2026.05 on the format is `YYYY.MM.NN`.
 
 
-### Unreleased
+### 2026.12.1 (fork)
+- **Added:** the lists of chat, speech-to-text and text-to-speech models come from your Mistral account, and any other model ID can be typed in. New models no longer need an update. Refs #65, #86.
+- **Added:** *Automatic* for both speech models follows the newest Voxtral release (3.1 today). It is the default; so far both were fixed to 3.0. The devices show the model in use.
+- **Added:** realtime speech-to-text over Mistral's WebSocket, with a fallback to the normal request. Refs #66.
+- **Added:** a realtime voice agent that hears and speaks itself, on Home Assistant 2027.1 and newer. Refs #70.
+- **Added:** a relay for Kiosk Satellite's realtime conversations at `/api/mistral_conversation/realtime`.
+- **Added:** a *Realtime* text-to-speech mode with one intonation across sentences.
+- **Added:** the names of areas, floors and exposed entities are sent with voice commands so they are recognized. Can be turned off. Refs #60.
+- **Added:** a *Reasoning effort* option. It defaults to the lowest level a model allows, so reasoning models answer quickly.
+- **Added:** a German user interface.
+- **Added:** the repair issue for a retired model also covers the speech models.
+- **Fixed:** Mistral 5 refuses the temperature the integration sends (HTTP 400), so every answer failed. It is no longer sent to these models, and the integration notices other models like this by itself.
 - **Added:** the Mistral 5 models, released 2026-12-17, are now selectable in the model picker: `mistral-5-nano` (95B/6.7B-active MoE, built for latency- and cost-sensitive workloads) and `mistral-5-flash` (422B/24B-active MoE, agentic and coding). Both support function calling and the Conversations API, so web search works with them. Capabilities verified against docs.mistral.ai on 2026-12-18. Refs #65 (a dynamic model list would make entries like this one unnecessary).
 - **Changed:** when a retired `mistral-*` model has no available `-latest` alias of the same name,
   the repair suggestion now proposes `mistral-5-nano` first (it precedes `mistral-small-latest` in

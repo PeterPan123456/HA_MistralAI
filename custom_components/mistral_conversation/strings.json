@@ -48,12 +48,16 @@
     "step": {
       "init": {
         "title": "Mistral AI Conversation settings",
-        "description": "Choose the model first. The next step shows the settings for that model; web search is only offered for models that support it (Mistral Small, Medium and Large).",
+        "description": "Choose the models. The lists come from your Mistral account, so new models show up here without an update; you can also type a model ID. The next step shows the settings; web search is only offered for models that support it (Mistral Small, Medium, Large and Mistral 5).",
         "data": {
-          "model": "AI model"
+          "model": "AI model",
+          "stt_model": "Speech-to-text model",
+          "tts_model": "Text-to-speech model"
         },
         "data_description": {
-          "model": "Which Mistral model to use. Ministral-8b is recommended for home automation commands: fast, cost-effective and great at instruction-following. Ministral-14b is new (Dec 2025) and the strongest of the small edge models. Note: on a free/Experiment-tier API key, the pricier models (Medium, Large) are the ones most likely to be rate-limited or rejected — see the note next to each model below."
+          "model": "Which Mistral model to use. Ministral-8b is recommended for home automation commands: fast, cost-effective and great at instruction-following. Ministral-14b is new (Dec 2025) and the strongest of the small edge models. Note: on a free/Experiment-tier API key, the pricier models (Medium, Large) are the ones most likely to be rate-limited or rejected — see the note next to each model below.",
+          "stt_model": "'Automatic' always uses the newest Voxtral Mini Transcribe. A realtime model transcribes while you are still talking, so the answer comes faster; it costs more per minute. If realtime fails, the newest normal model takes over.",
+          "tts_model": "'Automatic' always uses the newest Voxtral TTS model."
         }
       },
       "settings": {
@@ -67,18 +71,24 @@
           "web_search_mode": "Web search routing",
           "web_search_trigger": "Web search trigger phrases (optional)",
           "tts_mode": "Text-to-speech mode",
-          "tts_gain_db": "Text-to-speech volume boost"
+          "tts_gain_db": "Text-to-speech volume boost",
+          "reasoning_effort": "Reasoning effort",
+          "stt_use_home_names": "Use names from my home",
+          "realtime_voice": "Realtime voice"
         },
         "data_description": {
           "prompt": "Instructions for the AI. Supports Jinja2 templates — for example, the HA instance name via ha_name, or the current date via now(). See the README for the full list of variables.",
           "llm_hass_api": "Select which Home Assistant APIs the AI can use to control your devices. 'Assist' exposes the same entities as the built-in voice assistant.",
-          "temperature": "0 = deterministic, 1 = creative. Mistral range: 0.0–1.0.",
+          "temperature": "0 = deterministic, 1 = creative. Mistral range: 0.0–1.0. Mistral 5 has a fixed temperature and ignores this.",
           "max_tokens": "Maximum length of the AI response in tokens.",
           "web_search": "When enabled, the AI can search the web for up-to-date information. Uses Mistral's Conversations API (beta). Requires a model that supports agents (mistral-5-nano, mistral-5-flash, mistral-small-latest, mistral-medium-latest or mistral-large-latest). See 'Web search routing' below — the 'Always search' option sends every request through the slower Conversations API and disables device control for those turns.",
           "web_search_mode": "'Let the model decide' (recommended): the AI searches only when it decides it needs to, and can still control your devices in the same turn. 'Always search': every request goes through the Conversations API — slower, and device control does not work on those turns.",
           "web_search_trigger": "Optional. Comma-separated phrases, for example 'search for, look up, google'. When set, these take precedence over the routing mode: only commands starting with one of these phrases search the web (the phrase itself is removed from the query), and all other commands never search. Leave empty to let the routing mode decide.",
-          "tts_mode": "Stream: low-latency SSE WAV with sentence-level pipelining. Batch: single mp3 request, higher latency but smaller responses cache well. The tts.speak service always uses batch.",
-          "tts_gain_db": "Raise the volume of spoken replies. 0 = unchanged. Use this if Mistral's voice is too quiet next to other voices. Loud parts are limited softly, so very high values can sound squashed."
+          "tts_mode": "Streaming (recommended): one request per sentence, the first sound comes fastest. Realtime: the reply is sent while the AI is still writing it, which gives one natural intonation across sentences but starts a little later; falls back to streaming. Batch: single mp3 request, higher latency but smaller responses cache well. The tts.speak service always uses batch.",
+          "tts_gain_db": "Raise the volume of spoken replies. 0 = unchanged. Use this if Mistral's voice is too quiet next to other voices. Loud parts are limited softly, so very high values can sound squashed.",
+          "reasoning_effort": "How long a reasoning model may think before it answers. 'Lowest' is best for voice. Models without this setting ignore it.",
+          "stt_use_home_names": "Sends the names of your areas, floors and the entities exposed to Assist (at most 100) with each voice command, so they are recognized correctly.",
+          "realtime_voice": "Voice of the realtime agent (Home Assistant 2027.1 or newer) and of kiosks that use the realtime relay. 'Automatic' picks a native voice for the language. Normal assistants choose their voice under Settings → Voice assistants."
         }
       }
     }
@@ -87,7 +97,8 @@
     "tts_mode": {
       "options": {
         "stream": "Streaming",
-        "batch": "Batch"
+        "batch": "Batch",
+        "realtime": "Realtime (one intonation across sentences)"
       }
     },
     "web_search_mode": {
@@ -113,6 +124,31 @@
         "global": "Global (api.mistral.ai)",
         "eu": "EU (api.eu.mistral.ai)",
         "us": "US (api.us.mistral.ai)"
+      }
+    },
+    "stt_model": {
+      "options": {
+        "auto": "Automatic – newest model",
+        "auto_realtime": "Automatic – newest realtime model (fastest)"
+      }
+    },
+    "tts_model": {
+      "options": {
+        "auto": "Automatic – newest model"
+      }
+    },
+    "reasoning_effort": {
+      "options": {
+        "lowest": "Lowest the model allows (recommended)",
+        "default": "Model default",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High"
+      }
+    },
+    "realtime_voice": {
+      "options": {
+        "auto": "Automatic (matches the language)"
       }
     }
   },
@@ -156,6 +192,9 @@
     },
     "web_search_unavailable": {
       "message": "Web search is not available right now. Try again in a moment."
+    },
+    "realtime_error": {
+      "message": "Mistral's realtime connection failed."
     }
   },
   "issues": {

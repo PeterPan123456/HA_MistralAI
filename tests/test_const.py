@@ -36,8 +36,8 @@ class DefaultsConsistencyTests(unittest.TestCase):
     def test_default_tts_mode_in_tts_modes(self) -> None:
         self.assertIn(C.DEFAULT_TTS_MODE, C.TTS_MODES)
 
-    def test_tts_modes_contains_both_values(self) -> None:
-        self.assertSetEqual(set(C.TTS_MODES), {"stream", "batch"})
+    def test_tts_modes_contains_all_values(self) -> None:
+        self.assertSetEqual(set(C.TTS_MODES), {"stream", "realtime", "batch"})
 
     def test_default_temperature_in_mistral_range(self) -> None:
         self.assertGreaterEqual(C.DEFAULT_TEMPERATURE, 0.0)
