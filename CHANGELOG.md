@@ -5,7 +5,7 @@ All notable changes to this project are documented here.
 Versions before 2026.05 used `vX.Y.Z` numbering; from 2026.05 on the format is `YYYY.MM.NN`.
 
 
-### Unreleased
+### 2026.12.9 (fork)
 - **Music:** two new options choose the music service: one list for normal music, such as Spotify and Tidal, and one for DJ sets and mixes, such as SoundCloud. The integration picks the result itself before anything plays. "Play it on SoundCloud" still works.
 - **Music:** the same music is no longer started twice for one request.
 
