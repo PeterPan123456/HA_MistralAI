@@ -87,7 +87,7 @@
           "tts_mode": "Streaming (recommandé) : une requête par phrase, le premier son arrive le plus vite. Temps réel : la réponse est envoyée pendant que l'IA l'écrit encore, ce qui donne une intonation naturelle d'une phrase à l'autre mais commence un peu plus tard ; en cas de problème, le streaming prend le relais. Batch : une seule requête mp3, plus lente mais facile à mettre en cache. Le service tts.speak utilise toujours le mode batch.",
           "tts_gain_db": "Augmente le volume des réponses parlées. 0 = inchangé. À utiliser si la voix de Mistral est trop faible par rapport aux autres voix. Les passages forts sont limités en douceur ; des valeurs très élevées peuvent donc sonner écrasées.",
           "reasoning_effort": "Temps de réflexion accordé à un modèle de raisonnement avant sa réponse. « Le plus bas » convient le mieux à la voix. Les modèles sans ce réglage l'ignorent.",
-          "stt_use_home_names": "Envoie les noms de vos pièces, étages et entités exposées à Assist (100 au maximum) avec chaque commande vocale, pour qu'ils soient bien reconnus.",
+          "stt_use_home_names": "Envoie les noms de vos pièces, étages et entités exposées à Assist, ainsi que les stations, playlists et artistes de Music Assistant (100 au maximum) avec chaque commande vocale, pour qu'ils soient bien reconnus.",
           "realtime_voice": "Voix de l'agent temps réel (Home Assistant 2027.1 ou plus récent) et des kiosques qui utilisent le relais temps réel. « Automatique » choisit une voix native. Les assistants normaux choisissent leur voix sous Paramètres → Assistants vocaux."
         }
       }

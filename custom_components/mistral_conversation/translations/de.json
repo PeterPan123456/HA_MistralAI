@@ -87,7 +87,7 @@
           "tts_mode": "Streaming (empfohlen): eine Anfrage pro Satz, der erste Ton kommt am schnellsten. Realtime: Die Antwort wird gesendet, während die KI sie noch schreibt – das ergibt eine durchgehende, natürliche Betonung, beginnt aber etwas später; bei Problemen übernimmt Streaming. Batch: eine einzige mp3-Anfrage, langsamer, aber gut cachebar. Der Dienst tts.speak nutzt immer Batch.",
           "tts_gain_db": "Hebt die Lautstärke gesprochener Antworten an. 0 = unverändert. Nützlich, wenn Mistrals Stimme leiser ist als andere. Laute Stellen werden sanft begrenzt, sehr hohe Werte können daher gepresst klingen.",
           "reasoning_effort": "Wie lange ein Reasoning-Modell nachdenken darf, bevor es antwortet. Für Sprache ist „Niedrigster“ am besten. Modelle ohne diese Einstellung ignorieren sie.",
-          "stt_use_home_names": "Sendet die Namen deiner Bereiche, Etagen und der für Assist freigegebenen Entitäten (höchstens 100) mit jedem Sprachbefehl, damit sie richtig erkannt werden.",
+          "stt_use_home_names": "Sendet die Namen deiner Bereiche, Etagen und der für Assist freigegebenen Entitäten sowie Sender, Playlists und Interpreten aus Music Assistant (höchstens 100) mit jedem Sprachbefehl, damit sie richtig erkannt werden.",
           "realtime_voice": "Stimme des Realtime-Agenten (ab Home Assistant 2027.1) und von Kiosken, die das Realtime-Relay nutzen. „Automatisch“ wählt eine muttersprachliche Stimme. Normale Assistenten wählen ihre Stimme unter Einstellungen → Sprachassistenten."
         }
       }

@@ -89,7 +89,7 @@ async def test_a_turn_is_logged_with_its_times(
     for expected in (
         "Request in en: Play something",
         "1 tools (play)",
-        "Asking ministral-8b-latest: 2 messages, 1 tools, temperature 0.7",
+        "Asking ministral-8b-latest: 3 messages, 1 tools, temperature 0.7",
         "Mistral POST /chat/completions (model=ministral-8b-latest): HTTP 200",
         'Tool call play {"media": "Queen"}',
         "Tool play answered after 0.2",

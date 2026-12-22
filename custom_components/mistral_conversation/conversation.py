@@ -27,7 +27,7 @@ from homeassistant.util import dt as dt_util
 
 from . import MistralConfigEntry
 from ._chat import chat_settings
-from ._music import MusicRooms, async_music_rooms
+from ._music import MusicRooms, async_music_rooms, replaced_by_music
 from ._trace import SLOW_TOOL_SECONDS, current, shorten, step
 from ._web_search import build_conversation_payload
 from .api import (
@@ -635,7 +635,35 @@ async def _filter_intercepted_tool(
 # ---------------------------------------------------------------------------
 
 # Home Assistant's tool for the time. The model does not need it, see _time_prompt.
-DATE_TIME_TOOLS = frozenset({"GetDateTime", "llm__GetDateTime"})
+DATE_TIME_TOOL = "GetDateTime"
+
+
+def tool_is_needed(name: str, music: MusicRooms | None) -> bool:
+    """False for tools whose job is done in a better way."""
+    if name.endswith(DATE_TIME_TOOL):
+        return False
+    return music is None or not replaced_by_music(name)
+
+
+def situation_prompt(music: MusicRooms | None) -> str:
+    """What changes from request to request: players, room and time."""
+    return "\n\n".join(filter(None, (music.prompt() if music else "", _time_prompt())))
+
+
+def add_situation(
+    messages: list[dict[str, Any]], situation: str
+) -> list[dict[str, Any]]:
+    """Add *situation* right before the last thing the user said.
+
+    Not to the instructions at the top: Mistral reuses what it has already read up
+    to the first change, and the tools come after the instructions. With the time
+    in there, the first command of every minute took over a second longer.
+    """
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index]["role"] == "user":
+            messages.insert(index, {"role": "system", "content": situation})
+            return messages
+    return _add_instructions(messages, situation)
 
 
 def _time_prompt() -> str:
@@ -904,21 +932,22 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
                 self.hass,
                 [tool.name for tool in chat_log.llm_api.tools],
                 user_input.device_id,
+                library=self._runtime.music_library,
             )
             if chat_log.llm_api
             else None
         )
-        # The time is part of the instructions, so asking for it takes one request
-        # to Mistral instead of two. It is read once per turn: Mistral can then
-        # reuse what it has already read in the rounds after a tool.
-        extra_prompt = "\n\n".join(
-            filter(None, (music.prompt() if music else "", _time_prompt()))
-        )
+        if music:
+            music.library.async_refresh_if_old(self.hass, self._entry)
+        guide = music.guide() if music else ""
+        # The time is part of the request, so asking for it takes one request to
+        # Mistral instead of two.
+        situation = situation_prompt(music)
         if tools:
             tools = [
                 tool
                 for tool in tools
-                if tool["function"]["name"] not in DATE_TIME_TOOLS
+                if tool_is_needed(tool["function"]["name"], music)
             ] or None
         web_search = opts.get(CONF_WEB_SEARCH, DEFAULT_WEB_SEARCH)
         web_search_mode = opts.get(CONF_WEB_SEARCH_MODE, DEFAULT_WEB_SEARCH_MODE)
@@ -1009,8 +1038,9 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
         for iteration in range(MAX_TOOL_ITERATIONS):
             raw_payload: dict[str, Any] = {
                 **settings,
-                "messages": _add_instructions(
-                    _convert_chat_log_to_messages(chat_log), extra_prompt
+                "messages": add_situation(
+                    _add_instructions(_convert_chat_log_to_messages(chat_log), guide),
+                    situation,
                 )
                 + injected,
                 "stream": True,

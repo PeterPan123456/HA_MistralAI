@@ -16,7 +16,9 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.start import async_at_started
 
+from ._library import MusicLibrary
 from ._models import (
     MODEL_CHECK_INTERVAL,
     async_check_model,
@@ -68,6 +70,9 @@ class MistralRuntimeData:
     # (monotonic time, terms) of the last spelling hint; see _bias.py.
     bias_terms: tuple[float, list[str]] | None = field(default=None)
 
+    # Names saved in Music Assistant; see _library.py.
+    music_library: MusicLibrary = field(default_factory=MusicLibrary)
+
     @callback
     def async_set_models(self, models: list[dict[str, Any]]) -> None:
         """Store a new model list and tell the entities."""
@@ -114,6 +119,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: MistralConfigEntry) -> b
     async_register_relay(hass)
     await async_setup_model_test(hass)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
+
+    @callback
+    def _read_music_library(_hass: HomeAssistant) -> None:
+        entry.runtime_data.music_library.async_refresh_if_old(hass, entry)
+
+    # Music Assistant is there once Home Assistant has started.
+    entry.async_on_unload(async_at_started(hass, _read_music_library))
 
     # Retired-model check (MA-14): in the background so startup is not
     # delayed, then once a day.

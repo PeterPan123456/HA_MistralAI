@@ -462,6 +462,7 @@ async def test_agent_keeps_the_conversation(
         "system",
         "user",
         "assistant",
+        "system",
         "user",
     ]
 
@@ -621,10 +622,11 @@ async def test_relay_conversation(kiosk: Kiosk, mistral: FakeMistral) -> None:
         if e["type"] == "response.output_audio.delta"
     ]
     assert audio == [b"\x01\x00" * 50]
-    assert mistral.chats[0]["messages"] == [
-        {"role": "system", "content": "Be brief."},
-        {"role": "user", "content": "Turn on the light."},
-    ]
+    top, situation, question = mistral.chats[0]["messages"]
+    assert top == {"role": "system", "content": "Be brief."}
+    assert situation["role"] == "system"
+    assert "It is now" in situation["content"]
+    assert question == {"role": "user", "content": "Turn on the light."}
     assert mistral.chats[0]["model"] == const.DEFAULT_MODEL
     # "marin" is not a Mistral voice; German has a native one.
     assert mistral.speech_requests[0]["voice_id"] == "voice_481"
@@ -665,7 +667,7 @@ async def test_relay_passes_tool_calls_on(kiosk: Kiosk, mistral: FakeMistral) ->
     await kiosk.until("response.done")
     assert mistral.chats[0]["tools"][0]["function"]["name"] == "HassTurnOn"
     roles = [m["role"] for m in mistral.chats[1]["messages"]]
-    assert roles == ["system", "user", "assistant", "tool"]
+    assert roles == ["system", "system", "user", "assistant", "tool"]
     assert mistral.chats[1]["messages"][-1]["content"] == "ok"
 
 

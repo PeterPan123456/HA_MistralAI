@@ -28,8 +28,10 @@ async def test_the_model_knows_the_time(
     now = dt_util.now().replace(hour=20, minute=14)
     with patch.object(dt_util, "now", return_value=now):
         await _ask(hass)
-    system = mistral.chats[0]["messages"][0]
-    assert system["role"] == "system"
+    # Right before the question, so Mistral can reuse everything above it.
+    top, system, question = mistral.chats[0]["messages"]
+    assert [m["role"] for m in (top, system, question)] == ["system", "system", "user"]
+    assert "It is now" not in top["content"]
     assert "It is now 20:14 on" in system["content"]
     assert now.strftime("%Y-%m-%d") in system["content"]
 
