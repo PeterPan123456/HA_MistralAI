@@ -54,6 +54,10 @@ async def async_get_config_entry_diagnostics(
         "voices_loaded": (
             len(tts_entity.async_get_supported_voices("en")) if tts_entity else 0
         ),
+        # Times only: what was said stays on the log page.
+        "recent_activities": [
+            activity.as_dict(private=False) for activity in runtime.recorder.activities
+        ],
         "recent_errors": [
             {k: scrub(v) for k, v in record.items()} for record in runtime.errors
         ],

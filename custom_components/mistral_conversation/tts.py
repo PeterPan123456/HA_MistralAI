@@ -69,6 +69,7 @@ from ._streaming import (
     pop_complete_sentences,
     wav_is_pcm16,
 )
+from ._trace import Activity, step, under, watch_audio, watch_text
 from ._voices import build_voice_list
 from .api import (
     describe_error,
@@ -92,6 +93,7 @@ from .const import (
     TTS_MIN_SENTENCE_CHARS,
     TTS_MODE_BATCH,
     TTS_MODE_REALTIME,
+    TTS_SAMPLE_RATE,
     TTS_WAV_HEADER_SIZE,
 )
 from .entity import TTS_DEVICE, MistralEntity
@@ -373,6 +375,22 @@ class MistralTTSEntity(MistralEntity, TextToSpeechEntity):
         language: str,
         options: dict[str, Any],
     ) -> TtsAudioType:
+        """Speak a complete message and record how it went."""
+        recorder = self._runtime.recorder
+        with recorder.record("tts") as activity:
+            activity.text = message
+            activity.step(
+                "Speaking %d characters with %s, voice %s, as one file",
+                len(message),
+                self._model(),
+                options.get("voice") or DEFAULT_TTS_VOICE,
+            )
+            recorder.link(activity)
+            return await self._async_get_audio_file(message, options)
+
+    async def _async_get_audio_file(
+        self, message: str, options: dict[str, Any]
+    ) -> TtsAudioType:
         """Synthesise speech via the Mistral audio/speech endpoint.
 
         Voice priority: options["voice"] (from the Voice Assistants dialog or
@@ -425,27 +443,48 @@ class MistralTTSEntity(MistralEntity, TextToSpeechEntity):
         For CONF_TTS_MODE == 'batch' we defer to the inherited default which
         collects the full message and calls ``async_get_tts_audio``.
         """
-        # Diagnostic: when is HA actually invoking us? Compare this timestamp
-        # against the pipeline's "tts_start_streaming: true" event time to see
-        # where time is being lost in the LLM-to-TTS pipeline.
-        _LOGGER.debug("async_stream_tts_audio called at monotonic=%.3fs", time.monotonic())
-
         mode = self._entry.options.get(CONF_TTS_MODE, DEFAULT_TTS_MODE)
         if mode == TTS_MODE_BATCH:
             return await super().async_stream_tts_audio(request)
 
         voice = request.options.get("voice") or DEFAULT_TTS_VOICE
 
-        if mode == TTS_MODE_REALTIME and tts_speaks_realtime(
+        realtime = mode == TTS_MODE_REALTIME and tts_speaks_realtime(
             self._model(), self._runtime.models
-        ):
-            data_gen = self._realtime_stream(request.message_gen, voice)
-        else:
-            data_gen = self._pipelined_stream(request.message_gen, voice)
-        return TTSAudioResponse(extension="wav", data_gen=data_gen)
+        )
+        activity = self._runtime.recorder.start("tts")
+        activity.step(
+            "Speaking with %s, voice %s, %s",
+            self._model(),
+            voice,
+            "in realtime" if realtime else "sentence by sentence",
+        )
+        text = watch_text(activity, request.message_gen)
+        return TTSAudioResponse(
+            extension="wav",
+            data_gen=self._recorded(
+                activity,
+                self._realtime_stream(text, voice)
+                if realtime
+                else self._pipelined_stream(text, voice),
+            ),
+        )
+
+    async def _recorded(
+        self, activity: Activity, audio: AsyncGenerator[bytes]
+    ) -> AsyncGenerator[bytes]:
+        """Pass *audio* on and record when it began and how it ended."""
+        try:
+            async for chunk in watch_audio(
+                activity, under(activity, audio), bytes_per_second=TTS_SAMPLE_RATE * 2
+            ):
+                yield chunk
+        finally:
+            self._runtime.recorder.link(activity)
+            activity.finish()
 
     async def _realtime_stream(
-        self, message_gen: AsyncGenerator[str], voice: str
+        self, message_gen: AsyncIterable[str], voice: str
     ) -> AsyncGenerator[bytes]:
         """Speak the reply while it is written; WAV header first, then PCM."""
         replay = ReplayStream(message_gen)
@@ -466,9 +505,10 @@ class MistralTTSEntity(MistralEntity, TextToSpeechEntity):
                 # Once something was played, starting over would repeat it.
                 if started or is_unrecoverable(err):
                     raise
-                _LOGGER.warning(
+                step(
                     "Realtime speech failed (%s); speaking sentence by sentence",
                     describe_error(err),
+                    level=logging.WARNING,
                 )
             async for chunk in self._pipelined_stream(replay, voice):
                 yield chunk
@@ -542,17 +582,15 @@ class MistralTTSEntity(MistralEntity, TextToSpeechEntity):
                         if stop.is_set():
                             # Queued behind a sentence that failed for good.
                             return
-                        _LOGGER.debug(
-                            "TTS sentence %d START (%d chars)",
-                            idx,
-                            len(text),
-                        )
+                        step("Sentence %d (%d characters) requested", idx + 1, len(text))
                         await self._stream_one_sentence_into(text, voice, inner, idx=idx)
-                        _LOGGER.debug("TTS sentence %d DONE", idx)
+                        step("Sentence %d complete", idx + 1)
                 except asyncio.CancelledError:
                     raise
                 except Exception as err:  # noqa: BLE001 - forward any per-sentence failure to the consumer instead of crashing the pipeline
-                    _LOGGER.warning("TTS sentence %d failed: %s", idx, err)
+                    step(
+                        "Sentence %d failed: %s", idx + 1, err, level=logging.WARNING
+                    )
                     if isinstance(err, HomeAssistantError) and is_unrecoverable(err):
                         stop.set()
                     await inner.put(err)
@@ -713,11 +751,10 @@ class MistralTTSEntity(MistralEntity, TextToSpeechEntity):
                     # actual TTFA contributed by Mistral. Logged before
                     # the optional header-strip so it reflects what the
                     # network delivered, not what we forwarded onward.
-                    _LOGGER.debug(
-                        "TTS sentence %s first audio chunk after %.3fs" " (%d decoded bytes)",
-                        idx if idx is not None else "?",
+                    step(
+                        "Sentence %s: first audio after %.2f s",
+                        idx + 1 if idx is not None else "?",
                         time.monotonic() - request_start,
-                        len(audio),
                     )
                     first_chunk_logged = True
                 if not header_done:

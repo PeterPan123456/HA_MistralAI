@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from typing import TYPE_CHECKING, Any
 
@@ -51,6 +52,7 @@ from ._realtime import (
     speak_sentences,
 )
 from ._streaming import PcmGain
+from ._trace import current, shorten, step, under, watch_audio, watch_text
 from .api import async_spoken_error, describe_error, mistral_error
 from .const import (
     CONF_REALTIME_VOICE,
@@ -115,9 +117,20 @@ def entry_speech(
     engine = speak if mode == TTS_MODE_REALTIME else speak_sentences
 
     async def boosted() -> AsyncGenerator[bytes]:
-        async for pcm in engine(entry.runtime_data.client, model, voice, text):
-            if audio := gain.process(pcm):
-                yield audio
+        activity = entry.runtime_data.recorder.start("tts")
+        activity.step("Speaking with %s, voice %s, %s mode", model, voice, mode)
+        try:
+            spoken = engine(
+                entry.runtime_data.client, model, voice, watch_text(activity, text)
+            )
+            async for pcm in watch_audio(
+                activity, under(activity, spoken), bytes_per_second=TTS_SAMPLE_RATE * 2
+            ):
+                if audio := gain.process(pcm):
+                    yield audio
+        finally:
+            entry.runtime_data.recorder.link(activity)
+            activity.finish()
 
     return boosted()
 
@@ -257,11 +270,13 @@ async def listen(
                     raise mistral_error("cannot_connect")
                 if kind == "turn.start":
                     started = True
+                    step("The user starts to talk")
                 elif kind == "transcription.text.delta":
                     started = True
                     text += str(event.get("text") or "")
                 elif kind == "turn.end" and not ended:
                     ended = True
+                    step("The user is done (%s)", event.get("end_reason"))
                     audio.async_end_input()
                     await transcriber.flush()
                 elif kind == "transcription.flush_done":
@@ -293,9 +308,19 @@ class MistralRealtimeEntity(MistralConversationEntity):
         chat_log: conversation.ChatLog,
     ) -> ConversationResult:
         """Listen if there is audio, then answer like the normal agent."""
+        with self._runtime.recorder.record("conversation"):
+            return await self._async_hear_and_answer(user_input, chat_log)
+
+    async def _async_hear_and_answer(
+        self,
+        user_input: ConversationInput,
+        chat_log: conversation.ChatLog,
+    ) -> ConversationResult:
         audio = getattr(user_input, "audio", None)
         output = getattr(user_input, "audio_output", None)
         if audio is not None:
+            listening = time.monotonic()
+            step("Listening with %s", realtime_stt_model(self._entry))
             try:
                 text = await listen(
                     self._entry,
@@ -304,8 +329,15 @@ class MistralRealtimeEntity(MistralConversationEntity):
                     context_bias=async_context_bias(self.hass, self._entry),
                 )
             except HomeAssistantError as err:
-                _LOGGER.warning("Listening failed: %s", describe_error(err))
+                step(
+                    "Listening failed: %s", describe_error(err), level=logging.WARNING
+                )
+                if (activity := current()) is not None:
+                    activity.fail(describe_error(err))
                 return await self._async_error(user_input, chat_log, err)
+            if (activity := current()) is not None:
+                activity.add_time("listening", time.monotonic() - listening)
+            step("Heard: %s", shorten(text) or "nothing")
             if not text:
                 # Without a transcript the pipeline reports that no text was
                 # recognized, which satellites treat as silence.

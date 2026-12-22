@@ -9,7 +9,7 @@ from __future__ import annotations
 import io
 import logging
 import wave
-from collections.abc import AsyncIterable
+from collections.abc import AsyncIterable, AsyncIterator
 
 import aiohttp
 from homeassistant.components.stt import (
@@ -39,6 +39,7 @@ from ._models import (
     stt_languages,
 )
 from ._realtime import ReplayStream, transcribe
+from ._trace import Activity, shorten
 from .api import MistralClient, describe_error, is_unrecoverable, read_json
 from .const import CONF_STT_MODEL, DEFAULT_STT_MODEL
 from .entity import STT_DEVICE, MistralEntity
@@ -140,6 +141,39 @@ class MistralSTTEntity(MistralEntity, SpeechToTextEntity):
         metadata: SpeechMetadata,
         stream: AsyncIterable[bytes],
     ) -> SpeechResult:
+        """Transcribe the voice command and record how it went."""
+        recorder = self._runtime.recorder
+        with recorder.record("stt") as activity:
+            recorded = 0
+            ended = activity.elapsed()
+
+            async def listened() -> AsyncIterator[bytes]:
+                nonlocal recorded, ended
+                async for chunk in stream:
+                    recorded += len(chunk)
+                    yield chunk
+                ended = activity.elapsed()
+                activity.times["recording"] = ended
+                activity.step(
+                    "Recording complete: %.1f s of audio",
+                    recorded / (int(metadata.sample_rate) * int(metadata.bit_rate) // 8),
+                )
+
+            result = await self._async_transcribe(metadata, listened(), activity)
+            activity.times["waiting"] = activity.elapsed() - ended
+            activity.text = getattr(result, "text", None) or ""
+            if activity.text:
+                activity.step("Understood: %s", shorten(activity.text))
+            else:
+                activity.fail("nothing understood")
+            return result
+
+    async def _async_transcribe(
+        self,
+        metadata: SpeechMetadata,
+        stream: AsyncIterable[bytes],
+        activity: Activity,
+    ) -> SpeechResult:
         """Transcribe the voice command via Voxtral.
 
         Language comes from metadata.language, which HA populates from the
@@ -151,6 +185,13 @@ class MistralSTTEntity(MistralEntity, SpeechToTextEntity):
         models = self._runtime.models
         model, realtime = self._model()
         bias = async_context_bias(self.hass, self._entry)
+        activity.step(
+            "Transcribing with %s (%s), language %s, %d names as a hint",
+            model,
+            "realtime" if realtime else "after the recording",
+            lang_code or "automatic",
+            len(bias),
+        )
 
         replay = ReplayStream(stream)
         try:
@@ -169,10 +210,11 @@ class MistralSTTEntity(MistralEntity, SpeechToTextEntity):
                         _LOGGER.error("Mistral STT failed: %s", describe_error(err))
                         return SpeechResult("", SpeechResultState.ERROR)
                     model = newest_speech_model(STT, OFFLINE, models)
-                    _LOGGER.warning(
+                    activity.step(
                         "Realtime transcription failed (%s); using %s instead",
                         describe_error(err),
                         model,
+                        level=logging.WARNING,
                     )
                 else:
                     return self._result(text)

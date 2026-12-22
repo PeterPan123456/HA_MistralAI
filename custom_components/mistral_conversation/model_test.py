@@ -663,6 +663,7 @@ async def async_setup_model_test(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, ws_info)
         websocket_api.async_register_command(hass, ws_run)
         websocket_api.async_register_command(hass, ws_use)
+        websocket_api.async_register_command(hass, ws_log)
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "www"), False)]
         )
@@ -878,3 +879,24 @@ def ws_use(
         options[CONF_TTS_MODE] = msg["mode"]
     hass.config_entries.async_update_entry(entry, options=options)
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "mistral_conversation/log"})
+@websocket_api.require_admin
+@callback
+def ws_log(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """The latest voice commands step by step, newest first."""
+    if (entry := _loaded_entry(hass)) is None:
+        connection.send_error(msg["id"], "not_loaded", "Mistral AI is not set up")
+        return
+    connection.send_result(
+        msg["id"],
+        [
+            activity.as_dict(private=True)
+            for activity in reversed(entry.runtime_data.recorder.activities)
+        ],
+    )

@@ -22,6 +22,7 @@ from ._models import (
     async_check_model,
     async_clear_stale_issue,
 )
+from ._trace import Recorder
 from ._web_search import WebSearchConversations
 from .api import MistralClient, api_access_issue_id
 from .const import (
@@ -62,6 +63,8 @@ class MistralRuntimeData:
     models: list[dict[str, Any]] | None = field(default=None)
     # Called when that list changes, so devices show the model "auto" stands for.
     model_listeners: list[Callable[[], None]] = field(default_factory=list)
+    # The latest voice commands step by step, for the log page and diagnostics.
+    recorder: Recorder = field(default_factory=Recorder)
     # (monotonic time, terms) of the last spelling hint; see _bias.py.
     bias_terms: tuple[float, list[str]] | None = field(default=None)
 

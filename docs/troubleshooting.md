@@ -2,6 +2,11 @@
 
 [← Back](../README.md)
 
+**Something is slow or fails, and you want to know why**
+Open **Mistral model test → Log** in the sidebar. It shows the latest voice commands step by step, with the time each part took. Tools that fail or take longer than 8 seconds also appear as a warning under **Settings → System → Logs**.
+
+For the full log, choose **Enable debug logging** in the menu of the integration, repeat the command and download the file. The lines of one command share an ID, for example `[3f2a +1.018s]`. The log contains what was said, but never your API key.
+
 **Every request fails with a rate limit (HTTP 429, code 1300)**
 Your account has no API access. Buy credits and turn on pay-as-you-go, see [Setup](setup.md). The Studio playground works anyway, so it proves nothing. To test the key itself:
 

@@ -34,6 +34,7 @@ from ._streaming import (
     pop_complete_sentences,
     wav_is_pcm16,
 )
+from ._trace import step
 from .api import describe_error, is_unrecoverable, mistral_error, translate_stream
 from .const import (
     TTS_INTER_SENTENCE_SILENCE_BYTES,
@@ -186,8 +187,11 @@ def _event_error(event: dict[str, Any]) -> HomeAssistantError:
     message = detail.get("message")
     if not isinstance(message, str):
         message = json.dumps(message, default=str)
-    _LOGGER.warning(
-        "Mistral realtime error: code=%s message=%.200s", detail.get("code"), message
+    step(
+        "Mistral realtime error: code=%s message=%.200s",
+        detail.get("code"),
+        message,
+        level=logging.WARNING,
     )
     err = mistral_error("realtime_error")
     err.mistral_message = message[:200]
@@ -499,6 +503,7 @@ async def speak_sentences(
     ) -> None:
         try:
             async with slots:
+                step("Sentence of %d characters requested", len(sentence))
                 async for pcm in speak_http(client, model, voice, sentence):
                     audio.put_nowait(pcm)
         except HomeAssistantError as err:
@@ -526,7 +531,11 @@ async def speak_sentences(
                     failure = item
                     if isinstance(item, HomeAssistantError) and is_unrecoverable(item):
                         raise item
-                    _LOGGER.warning("Skipping a sentence: %s", describe_error(item))
+                    step(
+                        "Skipping a sentence: %s",
+                        describe_error(item),
+                        level=logging.WARNING,
+                    )
                     break
                 if first and spoke:
                     yield bytes(TTS_INTER_SENTENCE_SILENCE_BYTES)
@@ -559,8 +568,10 @@ async def speak(
         except HomeAssistantError as err:
             if started or is_unrecoverable(err):
                 raise
-            _LOGGER.warning(
-                "Realtime speech failed (%s); using the HTTP API", describe_error(err)
+            step(
+                "Realtime speech failed (%s); using the HTTP API",
+                describe_error(err),
+                level=logging.WARNING,
             )
         complete = "".join([part async for part in replay]).strip()
         if has_speakable_content(complete):
