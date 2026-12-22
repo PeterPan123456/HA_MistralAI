@@ -65,8 +65,9 @@ class FakeMistral:
         # after this many bytes of audio.
         self.words = ["Turn", " on", " the", " light."]
         self.turn_after = 6400
-        # One entry per chat request: a text, or a tool call (name, arguments).
-        self.replies: list[str | tuple[str, dict[str, Any]]] = ["The light is on."]
+        # One entry per chat request: a text, a tool call (name, arguments), or
+        # a list of tool calls.
+        self.replies: list[Any] = ["The light is on."]
         self.reply_delay = 0.0
         self.fail_stt = False
         self.fail_tts = False
@@ -141,13 +142,20 @@ class FakeMistral:
             ]
             finish = "stop"
         else:
-            name, arguments = reply
-            call = {
-                "index": 0,
-                "id": f"call{len(self.chats):05d}",
-                "function": {"name": name, "arguments": self.raw_arguments or json.dumps(arguments)},
-            }
-            deltas, finish = [{"tool_calls": [call]}], "tool_calls"
+            calls = [
+                {
+                    "index": index,
+                    "id": f"call{len(self.chats):04d}{index}",
+                    "function": {
+                        "name": name,
+                        "arguments": self.raw_arguments or json.dumps(arguments),
+                    },
+                }
+                for index, (name, arguments) in enumerate(
+                    reply if isinstance(reply, list) else [reply]
+                )
+            ]
+            deltas, finish = [{"tool_calls": calls}], "tool_calls"
         for index, delta in enumerate(deltas):
             choice: dict[str, Any] = {"index": 0, "delta": delta}
             if index == len(deltas) - 1:

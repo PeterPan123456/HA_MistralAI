@@ -29,6 +29,16 @@ if TYPE_CHECKING:
 
 # Kiosk Satellite puts this sentence into its instructions.
 _ROOM = re.compile(r"The device is in the (.+?) area\.")
+# Commands of Music Assistant's control_player after which music plays.
+_PLAYING_COMMANDS = ("play", "play_pause", "next", "previous")
+
+
+def _starts_music(name: str, arguments: dict[str, Any]) -> bool:
+    """True for a tool call after which the user wants to hear music."""
+    tool = name.rpartition("__")[2]
+    return tool == "play" or (
+        tool == "control_player" and arguments.get("command") in _PLAYING_COMMANDS
+    )
 
 
 class OwnTools:
@@ -37,6 +47,7 @@ class OwnTools:
     def __init__(self, api: llm.APIInstance, music: MusicRooms) -> None:
         self._api = api
         self.music = music
+        self.started_music = False
         self.definitions = [
             _format_tool(tool, api.custom_serializer)
             for tool in api.tools
@@ -70,7 +81,14 @@ class OwnTools:
         )
         text = _tool_result_to_json(content)
         seconds = time.monotonic() - started
-        failed = failed or bool(getattr(result, "error", False))
+        data = getattr(result, "data", result)
+        failed = (
+            failed
+            or bool(getattr(result, "error", False))
+            or (isinstance(data, dict) and bool(data.get("isError")))
+        )
+        if not failed and _starts_music(name, arguments):
+            self.started_music = True
         step(
             "Tool %s %s after %.2f s: %s",
             name,
