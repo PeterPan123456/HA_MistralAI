@@ -5,7 +5,8 @@ All notable changes to this project are documented here.
 Versions before 2026.05 used `vX.Y.Z` numbering; from 2026.05 on the format is `YYYY.MM.NN`.
 
 
-### Unreleased
+### 2026.12.3 (fork)
+- **Docs:** a short README with screenshots; the details moved to their own pages.
 - **Fixed:** the speech model and realtime voice fields in the options show *Automatic* instead of `auto`.
 
 ### 2026.12.2 (fork)
