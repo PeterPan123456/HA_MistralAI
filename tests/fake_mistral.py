@@ -74,6 +74,10 @@ class FakeMistral:
         self.refuse_temperature = False
         self.refuse_speech = ""
         self.server_errors = 0
+        # Seconds before each chat request gets its headers; then no wait.
+        self.chat_waits: list[float] = []
+        # Called with the payload to choose the reply, instead of `replies`.
+        self.choose_reply: Any = None
         self.raw_arguments: str | None = None
 
         self.stt_sessions: list[dict[str, Any]] = []
@@ -121,7 +125,12 @@ class FakeMistral:
                  "this model; omit it or use 1.0.", "code": "3051"},
                 status=400,
             )  # fmt: skip
-        reply = self.replies.pop(0) if self.replies else "OK."
+        if self.chat_waits:
+            await asyncio.sleep(self.chat_waits.pop(0))
+        if self.choose_reply:
+            reply = self.choose_reply(payload)
+        else:
+            reply = self.replies.pop(0) if self.replies else "OK."
         response = web.StreamResponse()
         await response.prepare(request)
         if isinstance(reply, str):

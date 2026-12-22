@@ -62,6 +62,12 @@ _LOGGER = logging.getLogger(__name__)
 
 # Waits before retry 1 and retry 2 after a 429.
 RETRY_DELAYS: tuple[float, ...] = (1.0, 2.0)
+# A voice command that waits longer than this for the first sign of an answer is
+# sent a second time, and the faster answer counts. Most answers start within a
+# second; Mistral sometimes needs several for the very same request.
+SECOND_REQUEST_AFTER = 2.0
+# No second requests for this long after a 429: they would only make it worse.
+RATE_LIMIT_PAUSE = 60.0
 # Short trouble on Mistral's side: tried again once after this many seconds.
 SERVER_ERRORS = frozenset({500, 502, 503, 504})
 SERVER_ERROR_DELAY = 0.5
@@ -280,6 +286,8 @@ class MistralClient:
         self._refused_issue_raised = False
         # Models that refused a temperature; see chat_completions.
         self._fixed_temperature: set[str] = set()
+        # When Mistral last answered 429 (monotonic); see _first_of_two.
+        self._last_rate_limit: float | None = None
 
     def _api_url(self, path: str, version: str) -> str:
         """Use the same (regional) host for every API version."""
@@ -404,6 +412,8 @@ class MistralClient:
                 raise mistral_error("cannot_connect") from err
 
             delay = None
+            if resp.status == 429:
+                self._last_rate_limit = time.monotonic()
             if resp.status == 429 and attempt < len(RETRY_DELAYS):
                 delay = _retry_delay(resp, attempt)
             elif resp.status in SERVER_ERRORS and not hiccup:
@@ -550,9 +560,11 @@ class MistralClient:
 
     @asynccontextmanager
     async def chat_completions(
-        self, payload: dict[str, Any], *, source: str
+        self, payload: dict[str, Any], *, source: str, impatient: bool = False
     ) -> AsyncIterator[Any]:
         """Streamed chat completion (conversation and AI Task).
+
+        *impatient* is for voice, where somebody is waiting: see _first_of_two.
 
         A model that refuses our temperature is asked again without it, and
         remembered, so a new model like that works without an update.
@@ -560,18 +572,72 @@ class MistralClient:
         model = str(payload.get("model"))
         if model in self._fixed_temperature:
             payload = {k: v for k, v in payload.items() if k != "temperature"}
+        # A model that thinks first may need its time; asking twice does not help.
+        impatient = impatient and payload.get("reasoning_effort") in (None, "none")
+        send = self._first_of_two if impatient else self._chat
         stack = AsyncExitStack()
         try:
-            resp = await stack.enter_async_context(self._chat(payload, source))
+            resp = await stack.enter_async_context(send(payload, source))
         except MistralAPIError as err:
             if not err.refused_temperature or "temperature" not in payload:
                 raise
             _LOGGER.info("Model %s has a fixed temperature; not sending ours", model)
             self._fixed_temperature.add(model)
             payload = {k: v for k, v in payload.items() if k != "temperature"}
-            resp = await stack.enter_async_context(self._chat(payload, source))
+            resp = await stack.enter_async_context(send(payload, source))
         async with stack:
             yield resp
+
+    @asynccontextmanager
+    async def _first_of_two(
+        self, payload: dict[str, Any], source: str
+    ) -> AsyncIterator[Any]:
+        """Send a chat request, and once more when no answer starts in time.
+
+        The response that starts first is used, the other one is closed unread.
+        So a tool call can never be carried out twice.
+        """
+
+        async def send() -> tuple[AsyncExitStack, Any]:
+            stack = AsyncExitStack()
+            return stack, await stack.enter_async_context(self._chat(payload, source))
+
+        tasks = [asyncio.create_task(send())]
+        winner: asyncio.Task[tuple[AsyncExitStack, Any]] | None = None
+        try:
+            done, _ = await asyncio.wait(tasks, timeout=SECOND_REQUEST_AFTER)
+            if not done and not self._recently_rate_limited():
+                _trace.step(
+                    "No answer after %.1f s; sending the request a second time",
+                    SECOND_REQUEST_AFTER,
+                )
+                tasks.append(asyncio.create_task(send()))
+            waiting = set(tasks)
+            while waiting and winner is None:
+                _, waiting = await asyncio.wait(
+                    waiting, return_when=asyncio.FIRST_COMPLETED
+                )
+                winner = next(
+                    (t for t in tasks if t.done() and t.exception() is None), None
+                )
+            if len(tasks) > 1 and winner is not None:
+                _trace.step(
+                    "The %s request answered first",
+                    "first" if winner is tasks[0] else "second",
+                )
+        finally:
+            await _discard([task for task in tasks if task is not winner])
+        # Without a winner this raises the error of the first request.
+        stack, resp = (winner or tasks[0]).result()
+        async with stack:
+            yield resp
+
+    def _recently_rate_limited(self) -> bool:
+        """True shortly after a 429."""
+        return (
+            self._last_rate_limit is not None
+            and time.monotonic() - self._last_rate_limit < RATE_LIMIT_PAUSE
+        )
 
     def _chat(
         self, payload: dict[str, Any], source: str
@@ -756,6 +822,15 @@ class MistralClient:
             # Never repr() an aiohttp error: it would include the API key header.
             return "cannot_connect", describe_error(err)
         return None, ""
+
+
+async def _discard(tasks: list[asyncio.Task[tuple[AsyncExitStack, Any]]]) -> None:
+    """Stop requests nobody needs, and close those that have an answer."""
+    for task in tasks:
+        task.cancel()
+    for result in await asyncio.gather(*tasks, return_exceptions=True):
+        if not isinstance(result, BaseException):
+            await result[0].aclose()
 
 
 async def read_json(resp: Any) -> dict[str, Any]:

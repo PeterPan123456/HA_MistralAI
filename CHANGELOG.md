@@ -5,6 +5,10 @@ All notable changes to this project are documented here.
 Versions before 2026.05 used `vX.Y.Z` numbering; from 2026.05 on the format is `YYYY.MM.NN`.
 
 
+### Unreleased
+- **Faster:** the model always knows the date and time, so asking for them takes one request to Mistral instead of two.
+- **Faster:** when Mistral has not started to answer a voice command after 2 seconds, the request is sent a second time and the faster answer counts. This can cost extra tokens for those requests. Not after a rate limit, and not for models that think first.
+
 ### 2026.12.5 (fork)
 - **Fixed:** a connection that breaks and a server error (HTTP 500 to 504) are tried again once, instead of failing the voice command.
 - **Fixed:** a tool call with unreadable arguments is no longer run without any arguments; the command fails with an error instead.
