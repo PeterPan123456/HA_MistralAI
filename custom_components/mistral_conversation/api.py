@@ -33,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from collections import deque
 from collections.abc import AsyncIterator, Callable
 from contextlib import (
@@ -51,6 +52,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 
+from . import _trace
 from .const import DEFAULT_API_REGION, DEFAULT_MODEL, DOMAIN, REGION_BASES, api_base
 
 if TYPE_CHECKING:
@@ -159,6 +161,15 @@ async def _read_error_fields(resp: Any) -> tuple[str | None, str | None, str | N
         _clean(data.get("message")),
         _clean(data.get("type")),
     )
+
+
+def _request_id(resp: Any) -> str:
+    """Mistral's id of a request, which its support asks for."""
+    headers = getattr(resp, "headers", None) or {}
+    for name in ("mistral-correlation-id", "x-request-id", "x-kong-request-id"):
+        if value := _clean(headers.get(name)):
+            return f" [{value}]"
+    return ""
 
 
 def _retry_delay(resp: Any, attempt: int) -> float | None:
@@ -383,7 +394,7 @@ class MistralClient:
                 return stack, resp
             await stack.aclose()
             attempt += 1
-            _LOGGER.debug("Mistral rate limit; retry %d in %.1fs", attempt, delay)
+            _trace.step("Mistral rate limit; retry %d in %.1f s", attempt, delay)
             await _sleep(delay)
 
     @asynccontextmanager
@@ -414,6 +425,7 @@ class MistralClient:
         url = self._api_url(path, api_version)
         headers = self._auth if multipart else self._json_headers
         status: int | None = None
+        started = time.monotonic()
         try:
             stack, resp = await self._open(
                 method,
@@ -425,6 +437,15 @@ class MistralClient:
                 kwargs=kwargs,
             )
             status = resp.status
+            _trace.step(
+                "Mistral %s %s%s: HTTP %s after %.2f s%s",
+                method.upper(),
+                path,
+                f" ({log_context})" if log_context else "",
+                status,
+                time.monotonic() - started,
+                _request_id(resp),
+            )
             try:
                 await _raise_for_status(
                     self.hass, self._entry, resp, url, log_context, log_level
@@ -433,6 +454,12 @@ class MistralClient:
                 await stack.aclose()
                 raise
         except HomeAssistantError as err:
+            _trace.step(
+                "Mistral request %s failed after %.2f s: %s",
+                path,
+                time.monotonic() - started,
+                getattr(err, "mistral_message", None) or describe_error(err),
+            )
             self.record(source, err, status)
             if getattr(err, "translation_key", None) == "rate_limited":
                 self._note_rate_limited()
@@ -455,6 +482,7 @@ class MistralClient:
 
         url = self._api_url(path, "v1").replace("http", "ws", 1)
         status: int | None = None
+        started = time.monotonic()
         try:
             try:
                 async with asyncio.timeout(10):
@@ -487,6 +515,12 @@ class MistralClient:
                 self._note_rate_limited()
             raise
         self._note_success()
+        _trace.step(
+            "Realtime connection to %s (model=%s) open after %.2f s",
+            path,
+            model,
+            time.monotonic() - started,
+        )
         try:
             yield RealtimeSocket(ws)
         finally:

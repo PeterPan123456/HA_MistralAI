@@ -40,6 +40,7 @@ from ._bias import async_context_bias
 from ._chat import chat_settings
 from ._models import stt_language
 from ._realtime import Transcriber, cancel_and_wait
+from ._trace import shorten, step
 from .api import (
     async_spoken_error,
     describe_error,
@@ -218,6 +219,13 @@ class RelaySession:
 
     async def async_run(self) -> None:
         """Handle the client's messages until it disconnects."""
+        # Tasks started in here keep the activity, so their steps end up in it.
+        with self.entry.runtime_data.recorder.record("relay") as activity:
+            activity.step("A kiosk connected")
+            await self._async_serve()
+            activity.step("The kiosk disconnected")
+
+    async def _async_serve(self) -> None:
         await self.send("session.created", session=self._session())
         try:
             async for message in self._ws:
@@ -358,7 +366,9 @@ class RelaySession:
                 failures = failures + 1 if lasted < SHORT_SESSION else 0
             except HomeAssistantError as err:
                 failures += 1
-                _LOGGER.warning("Realtime listening failed: %s", describe_error(err))
+                step(
+                    "Listening failed: %s", describe_error(err), level=logging.WARNING
+                )
                 error = err
             finally:
                 self._transcriber = None
@@ -425,6 +435,7 @@ class RelaySession:
                 item = self._open_item or self._new_user_item()
                 self._open_item = None
                 self._flushing.append(item)
+                step("The user is done (%s)", event.get("end_reason"))
                 await transcriber.flush()
                 await self.send(
                     "input_audio_buffer.speech_stopped",
@@ -468,6 +479,7 @@ class RelaySession:
     async def _transcript_done(self, item: _Item) -> None:
         item.text = item.text.strip()
         item.ready.set()
+        step("Heard: %s", shorten(item.text) or "nothing")
         await self.send(
             "conversation.item.input_audio_transcription.completed",
             item_id=item.id,
@@ -505,6 +517,7 @@ class RelaySession:
         item = _Item(id=str(data.get("id") or f"item_{ulid_now()}"), role="user")
         if data.get("type") == "function_call_output":
             item.role = "tool"
+            step("Tool result from the kiosk: %s", shorten(str(data.get("output") or "")))
             item.call_id = str(data.get("call_id") or "")
             item.text = str(data.get("output") or "")
         else:
@@ -603,6 +616,7 @@ class RelaySession:
         if task is None or task.done():
             return False
         await cancel_and_wait(task)
+        step("Answer interrupted")
         await self._response_done(self._response_id, "cancelled")
         return True
 
@@ -634,6 +648,8 @@ class RelaySession:
             await self._response_done(response_id, "completed")
             return
 
+        started = time.monotonic()
+        step("Answering with %d messages, %d tools", len(messages), len(self._tools))
         item = _Item(id=f"item_{ulid_now()}", role="assistant")
         item.ready.set()
         self._items.append(item)
@@ -643,7 +659,7 @@ class RelaySession:
             await self._write_answer(response_id, messages, item, reply)
             await reply.finish()
         except HomeAssistantError as err:
-            _LOGGER.warning("Realtime answer failed: %s", describe_error(err))
+            step("Answer failed: %s", describe_error(err), level=logging.WARNING)
             error = err
         finally:
             await reply.cancel()
@@ -652,6 +668,9 @@ class RelaySession:
             message = await async_spoken_error(self.hass, error, self._language)
             await self._response_done(response_id, "failed", message)
             return
+        step("Answer after %.2f s: %s", time.monotonic() - started, shorten(item.text))
+        for call in item.tool_calls:
+            step("Tool call for the kiosk: %s", shorten(call["function"]))
         ids = {"response_id": response_id, "item_id": item.id, "output_index": 0}
         if item.text:
             await self.send(

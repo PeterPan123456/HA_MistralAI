@@ -225,6 +225,22 @@ class MistralAITaskEntity(MistralEntity, AITaskEntity):
         task: GenDataTask,
         chat_log: conversation.ChatLog,
     ) -> GenDataTaskResult:
+        """Generate data and record how it went."""
+        with self._runtime.recorder.record("ai_task") as activity:
+            activity.text = task.name
+            activity.step(
+                "AI Task %s: %d attachments, %s",
+                task.name,
+                len(task.attachments or []),
+                "structured" if task.structure is not None else "text",
+            )
+            return await self._async_generate(task, chat_log)
+
+    async def _async_generate(
+        self,
+        task: GenDataTask,
+        chat_log: conversation.ChatLog,
+    ) -> GenDataTaskResult:
         """Generate data from instructions using Mistral."""
         image_parts = await self._build_image_parts(task)
         messages = _convert_chat_log_to_messages(chat_log)

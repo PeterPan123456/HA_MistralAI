@@ -5,6 +5,12 @@ All notable changes to this project are documented here.
 Versions before 2026.05 used `vX.Y.Z` numbering; from 2026.05 on the format is `YYYY.MM.NN`.
 
 
+### Unreleased
+- **Added:** a *Log* tab on the model test page (admins only). It shows the latest voice commands step by step: what was understood, every request to Mistral, every tool with its arguments, result and duration, and where the time went. It is kept in memory only.
+- **Added:** debug logging writes the same steps to the Home Assistant log, with an ID per voice command and the time since it began.
+- **Added:** tools that fail or take longer than 8 seconds are logged as a warning, also without debug logging.
+- **Added:** the diagnostics file holds the times of the latest activities, without what was said.
+
 ### 2026.12.3 (fork)
 - **Docs:** a short README with screenshots; the details moved to their own pages.
 - **Fixed:** the speech model and realtime voice fields in the options show *Automatic* instead of `auto`.

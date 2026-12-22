@@ -3,7 +3,16 @@
 const TEXT = {
   en: {
     title: "Mistral model test",
-    tabs: { llm: "Chat models", tts: "Text-to-speech", stt: "Speech-to-text" },
+    tabs: { llm: "Chat models", tts: "Text-to-speech", stt: "Speech-to-text", log: "Log" },
+    log: {
+      intro: "The latest voice commands, step by step. This list is kept in memory only and is gone after a restart.",
+      empty: "Nothing yet. Say something to your assistant.",
+      refresh: "Refresh", copy: "Copy", copied: "Copied. It holds what was said; look through it before you share it.",
+      copyFailed: "Copying needs HTTPS. Select the text instead.",
+      kinds: { conversation: "Answer", stt: "Transcription", tts: "Speech", ai_task: "AI Task", relay: "Kiosk" },
+      parts: { model: "model", tools: "tools", listening: "listening", recording: "recording", waiting: "waiting for the text", "waiting for text": "waiting for the reply", "first sound": "until the first sound" },
+      running: "running", steps: "Steps",
+    },
     intro: {
       llm: "Every model gets the same smart home requests. The home is made up: nothing in your real home is switched.",
       tts: "Every model speaks your text. You can play the results.",
@@ -34,7 +43,16 @@ const TEXT = {
   },
   de: {
     title: "Mistral-Modelltest",
-    tabs: { llm: "Sprachmodelle", tts: "Sprachausgabe", stt: "Spracherkennung" },
+    tabs: { llm: "Sprachmodelle", tts: "Sprachausgabe", stt: "Spracherkennung", log: "Protokoll" },
+    log: {
+      intro: "Die letzten Sprachbefehle, Schritt für Schritt. Die Liste liegt nur im Arbeitsspeicher und ist nach einem Neustart weg.",
+      empty: "Noch nichts. Sag etwas zu deinem Assistenten.",
+      refresh: "Aktualisieren", copy: "Kopieren", copied: "Kopiert. Der Text enthält, was gesagt wurde; sieh ihn durch, bevor du ihn weitergibst.",
+      copyFailed: "Kopieren geht nur über HTTPS. Markiere den Text stattdessen.",
+      kinds: { conversation: "Antwort", stt: "Erkennung", tts: "Ausgabe", ai_task: "KI-Aufgabe", relay: "Kiosk" },
+      parts: { model: "Modell", tools: "Werkzeuge", listening: "Zuhören", recording: "Aufnahme", waiting: "Warten auf den Text", "waiting for text": "Warten auf die Antwort", "first sound": "bis zum ersten Ton" },
+      running: "läuft", steps: "Schritte",
+    },
     intro: {
       llm: "Jedes Modell bekommt dieselben Smart-Home-Anfragen. Das Zuhause ist erfunden: In deinem echten Zuhause wird nichts geschaltet.",
       tts: "Jedes Modell spricht deinen Text. Die Ergebnisse kannst du anhören.",
@@ -102,6 +120,8 @@ const STYLE = `
   .wrong { background: color-mix(in srgb, var(--error-color, #c62828) 18%, transparent); border-radius: 3px; }
   audio { height: 40px; width: 240px; max-width: 100%; }
   summary { cursor: pointer; padding: 4px 0; }
+  .entry { border-top: 1px solid var(--divider-color); padding: 12px 0; margin-top: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+  .steps { font-family: var(--ha-font-family-code, monospace); font-size: 12px; line-height: 1.6; margin: 4px 0 0; }
   ol { margin: 8px 0; padding-left: 20px; line-height: 1.45; }
   li { margin-bottom: 8px; }
   code { font-size: 12px; overflow-wrap: anywhere; }
@@ -225,10 +245,69 @@ class MistralModelTest extends HTMLElement {
       el("header", {}, this._menu, el("span", {}, t.title)),
       el("main", {},
         el("div", { role: "tablist" }, ...tabs),
-        this._form(),
-        this._table),
+        ...(this._kind === "log" ? [this._logView()] : [this._form(), this._table])),
     );
-    this._renderTable();
+    if (this._kind !== "log") this._renderTable();
+  }
+
+  // ------------------------------------------------------------------- log
+
+  _logView() {
+    const t = this._t.log;
+    this._logList = el("div");
+    const card = el("div", { className: "card" },
+      el("p", {}, t.intro),
+      el("div", { className: "bar" },
+        el("button", { onclick: () => this._loadLog() }, t.refresh),
+        el("button", { onclick: () => this._copyLog() }, t.copy),
+        this._status),
+      this._logList);
+    this._loadLog();
+    return card;
+  }
+
+  async _loadLog() {
+    try {
+      this._log = await this._hass.callWS({ type: "mistral_conversation/log" });
+    } catch (err) {
+      this._status.textContent = err.message || String(err);
+      return;
+    }
+    const t = this._t.log;
+    // Entries that were open stay open.
+    const open = new Set([...this._logList.querySelectorAll("details[open]")].map((d) => d.dataset.id));
+    this._logList.replaceChildren(...(this._log.length ? this._log.map((item) => {
+      const parts = Object.entries(item.times).map(([part, s]) => `${t.parts[part] || part} ${this._seconds(s)}`);
+      const steps = el("div", { className: "steps" }, ...item.steps.map((step) =>
+        el("div", { className: step.level >= 30 ? "error" : "" },
+          el("span", { className: "soft" }, `+${step.at.toFixed(2)} `), step.message)));
+      const details = el("details", { open: open.has(item.id) }, el("summary", { className: "soft" }, t.steps), steps);
+      details.dataset.id = item.id;
+      return el("div", { className: "entry" },
+        el("div", { className: "bar" },
+          el("strong", {}, new Date(item.began).toLocaleTimeString(this._hass.language)),
+          el("span", { className: "tag" }, t.kinds[item.kind] || item.kind),
+          el("span", { className: "soft" }, item.belongs_to ? `${item.id} → ${item.belongs_to}` : item.id),
+          el("span", { className: "grow" }),
+          el("span", { className: "num" }, item.seconds === null ? t.running : this._seconds(item.seconds))),
+        item.text ? el("div", {}, item.text) : null,
+        item.reply ? el("div", { className: "soft" }, item.reply) : null,
+        item.error ? el("div", { className: "error" }, item.error) : null,
+        parts.length ? el("div", { className: "soft" }, parts.join(" · ")) : null,
+        details);
+    }) : [el("p", { className: "soft" }, t.empty)]));
+  }
+
+  async _copyLog() {
+    const t = this._t.log;
+    const text = (this._log || []).slice().reverse().map((item) =>
+      [`${item.began} ${item.kind} ${item.id}`, ...item.steps.map((s) => `  +${s.at.toFixed(3)} ${s.message}`)].join("\n")).join("\n\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      this._status.textContent = t.copied;
+    } catch {
+      this._status.textContent = t.copyFailed;
+    }
   }
 
   _form() {

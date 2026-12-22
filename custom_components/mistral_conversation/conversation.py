@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from typing import Any, Literal
 
@@ -18,11 +19,14 @@ from homeassistant.components.conversation import (
 from homeassistant.const import CONF_LLM_HASS_API, MATCH_ALL
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import intent, llm
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import MistralConfigEntry
 from ._chat import chat_settings
+from ._trace import SLOW_TOOL_SECONDS, current, shorten, step
 from ._web_search import build_conversation_payload
 from .api import (
     async_spoken_error,
@@ -504,8 +508,25 @@ async def _async_stream_delta(
                 except json.JSONDecodeError:
                     continue
 
-                choice = data.get("choices", [{}])[0]
+                if isinstance(usage := data.get("usage"), dict):
+                    step(
+                        "Tokens: %s in (%s cached), %s out",
+                        usage.get("prompt_tokens"),
+                        (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+                        or 0,
+                        usage.get("completion_tokens"),
+                    )
+
+                choice = (data.get("choices") or [{}])[0]
                 delta = choice.get("delta", {})
+                if (reason := choice.get("finish_reason")) not in (
+                    None,
+                    "stop",
+                    "tool_calls",
+                ):
+                    step(
+                        "The model stopped early: %s", reason, level=logging.WARNING
+                    )
 
                 # Yield text delta — always a separate dict, never mixed with tool_calls
                 text, thought = _split_content(delta.get("content"))
@@ -585,6 +606,112 @@ async def _filter_intercepted_tool(
 # Entity
 # ---------------------------------------------------------------------------
 
+def _origin(hass: HomeAssistant, user_input: ConversationInput) -> str:
+    """Where a request comes from: the device and its area."""
+    device_id = getattr(user_input, "device_id", None)
+    if device_id is None or (device := dr.async_get(hass).async_get(device_id)) is None:
+        return ""
+    area = ar.async_get(hass).async_get_area(device.area_id) if device.area_id else None
+    name = getattr(device, "name_by_user", None) or device.name
+    return f" from {name} ({area.name if area else 'no area'})"
+
+
+class _RequestWatch:
+    """Follow one model request and the tools it calls."""
+
+    def __init__(self, payload: dict[str, Any]) -> None:
+        self._activity = current()
+        self._started = time.monotonic()
+        self._first_word = False
+        self._calls: dict[str, tuple[str, float]] = {}
+        self._tools_started: float | None = None
+        self._tools_ended: float | None = None
+        step(
+            "Asking %s: %d messages, %d tools%s%s",
+            payload.get("model"),
+            len(payload.get("messages") or []),
+            len(payload.get("tools") or []),
+            f", temperature {payload['temperature']}" if "temperature" in payload else "",
+            f", reasoning {payload['reasoning_effort']}"
+            if "reasoning_effort" in payload
+            else "",
+        )
+
+    async def deltas(
+        self, stream: AsyncIterator[conversation.AssistantContentDeltaDict]
+    ) -> AsyncIterator[conversation.AssistantContentDeltaDict]:
+        """Pass the model's answer through and note its pace."""
+        async for delta in stream:
+            now = time.monotonic()
+            if delta.get("content") and not self._first_word:
+                self._first_word = True
+                step("First word after %.2f s", now - self._started)
+            for call in delta.get("tool_calls") or []:
+                self._calls[call.id] = (call.tool_name, now)
+                self._tools_started = self._tools_started or now
+                step(
+                    "Tool call %s %s (%.2f s after asking)",
+                    call.tool_name,
+                    shorten(call.tool_args),
+                    now - self._started,
+                )
+            yield delta
+        spent = time.monotonic() - self._started
+        step("The model is done after %.2f s", spent)
+        if self._activity is not None:
+            self._activity.add_time("model", spent)
+
+    def content(self, content: Any) -> None:
+        """Note the result of a tool."""
+        if not isinstance(content, conversation.ToolResultContent):
+            return
+        now = time.monotonic()
+        name, started = self._calls.get(
+            content.tool_call_id, (content.tool_name, now)
+        )
+        self._tools_ended = now
+        seconds = now - started
+        result = _tool_result_to_json(content)
+        failed = _tool_failed(content)
+        if failed:
+            step(
+                "Tool %s failed after %.2f s: %s",
+                name,
+                seconds,
+                shorten(result),
+                level=logging.WARNING,
+            )
+        elif seconds >= SLOW_TOOL_SECONDS:
+            step(
+                "Tool %s took %.1f s. The assistant can only answer when all tools "
+                "are done. Result: %s",
+                name,
+                seconds,
+                shorten(result),
+                level=logging.WARNING,
+            )
+        else:
+            step("Tool %s answered after %.2f s: %s", name, seconds, shorten(result))
+
+    def finish(self) -> None:
+        """Count the time the tools took; calls in one answer run together."""
+        if (
+            self._activity is not None
+            and self._tools_started is not None
+            and self._tools_ended is not None
+        ):
+            self._activity.add_time("tools", self._tools_ended - self._tools_started)
+
+
+def _tool_failed(content: conversation.ToolResultContent) -> bool:
+    """True when a tool reported an error, on any Home Assistant version."""
+    result = getattr(content, "result", None)
+    if result is not None and hasattr(result, "error"):
+        return bool(result.error)
+    old = getattr(content, "tool_result", None)
+    return isinstance(old, dict) and "error" in old and bool(old["error"])
+
+
 async def _single_reply_stream(
     text: str,
 ) -> AsyncGenerator[conversation.AssistantContentDeltaDict]:
@@ -626,6 +753,35 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
         first; otherwise Mistral would reject every later turn in this
         conversation with HTTP 400.
         """
+        recorder = self._runtime.recorder
+        with recorder.record("conversation") as activity:
+            activity.text = user_input.text
+            activity.step(
+                "Request in %s%s: %s",
+                user_input.language or "?",
+                _origin(self.hass, user_input),
+                shorten(user_input.text),
+            )
+            recorder.link(activity)
+            result = await self._async_answer(user_input, chat_log)
+            response = getattr(result, "response", None)
+            plain = (getattr(response, "speech", None) or {}).get("plain") or {}
+            activity.reply = str(plain.get("speech") or "")
+            activity.step(
+                "Reply%s: %s",
+                " (and keep listening)"
+                if getattr(result, "continue_conversation", False)
+                else "",
+                shorten(activity.reply),
+            )
+            return result
+
+    async def _async_answer(
+        self,
+        user_input: ConversationInput,
+        chat_log: conversation.ChatLog,
+    ) -> ConversationResult:
+        """Answer; a failure becomes an error message (see above)."""
         turn_start = len(chat_log.content)
         try:
             return await self._async_converse(user_input, chat_log)
@@ -636,6 +792,8 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
             _LOGGER.exception("Unexpected error in Mistral conversation")
             failure = err
 
+        if (activity := current()) is not None:
+            activity.fail(describe_error(failure))
         message = await async_spoken_error(self.hass, failure, user_input.language)
         del chat_log.content[turn_start:]
         chat_log.async_add_assistant_content_without_tools(
@@ -655,6 +813,7 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
     ) -> ConversationResult:
         """Process a conversation turn using HA's ChatLog and LLM API."""
         opts = self._entry.options
+        prepared = time.monotonic()
 
         try:
             await chat_log.async_provide_llm_data(
@@ -672,6 +831,19 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
                 _format_tool(tool, chat_log.llm_api.custom_serializer)
                 for tool in chat_log.llm_api.tools
             ]
+        step(
+            "Prepared in %.2f s: %d earlier messages, %d characters of instructions, "
+            "%d tools%s",
+            time.monotonic() - prepared,
+            max(0, len(chat_log.content) - 2),
+            len(str(getattr(chat_log.content[0], "content", "")))
+            if chat_log.content
+            else 0,
+            len(tools or []),
+            f" ({shorten(', '.join(t['function']['name'] for t in tools), 2000)})"
+            if tools
+            else "",
+        )
 
         model = opts.get(CONF_MODEL, DEFAULT_MODEL)
         settings = chat_settings(self._entry)
@@ -980,19 +1152,21 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
         appended to ``intercepted``. HA would otherwise try to execute a tool
         that isn't in its LLM API and raise.
         """
+        watch = _RequestWatch(payload)
         async with self._runtime.client.chat_completions(
             payload, source="conversation"
         ) as resp:
             # Only reading Mistral's stream is translated; errors from HA tools
             # that run while the reply streams pass through unchanged.
-            stream = translate_stream(_async_stream_delta(resp))
+            stream = watch.deltas(translate_stream(_async_stream_delta(resp)))
             if intercept_tool is not None:
                 stream = _filter_intercepted_tool(
                     stream, intercept_tool, intercepted if intercepted is not None else []
                 )
 
-            async for _content in chat_log.async_add_delta_content_stream(
+            async for content in chat_log.async_add_delta_content_stream(
                 user_input.agent_id,
                 self._observe_reply(user_input, stream),
             ):
-                pass
+                watch.content(content)
+        watch.finish()
