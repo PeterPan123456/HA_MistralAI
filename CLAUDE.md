@@ -14,6 +14,7 @@ custom_components/mistral_conversation/
   _bias.py         names of areas and exposed entities as a spelling hint for STT
   _realtime.py     Mistral's realtime WebSockets (listen, speak), sentence-wise speech
   live.py          realtime agent that hears and speaks itself (HA 2027.1+)
+  _music.py        rooms for the tools of Music Assistant's MCP server
   _trace.py        activities: the steps and times of every voice command, for log and page
   model_test.py    model test page: judging, measuring, WebSocket commands, panel
   www/model-test.js  the page itself (plain JavaScript, no build step; texts en + de)

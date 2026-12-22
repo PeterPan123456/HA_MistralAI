@@ -6,6 +6,7 @@ Versions before 2026.05 used `vX.Y.Z` numbering; from 2026.05 on the format is `
 
 
 ### Unreleased
+- **Added:** rooms for Music Assistant's MCP tools. The model learns which speaker is in which room and where the request comes from, and a room or alias in a tool call is turned into the right speaker. See [Music](docs/music.md).
 - **Added:** a *Log* tab on the model test page (admins only). It shows the latest voice commands step by step: what was understood, every request to Mistral, every tool with its arguments, result and duration, and where the time went. It is kept in memory only.
 - **Added:** debug logging writes the same steps to the Home Assistant log, with an ID per voice command and the time since it began.
 - **Added:** tools that fail or take longer than 8 seconds are logged as a warning, also without debug logging.

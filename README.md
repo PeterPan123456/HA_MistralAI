@@ -44,6 +44,6 @@ And check who understands you, even with noise or in your own voice:
 
 ## More
 
-[Setup and billing](docs/setup.md) · [Options](docs/options.md) · [Speech](docs/speech.md) · [Realtime](docs/realtime.md) · [Model test](docs/model-test.md) · [Devices and automations](docs/automations.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
+[Setup and billing](docs/setup.md) · [Options](docs/options.md) · [Speech](docs/speech.md) · [Realtime](docs/realtime.md) · [Music](docs/music.md) · [Model test](docs/model-test.md) · [Devices and automations](docs/automations.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
 
 MIT license. Most of the work here is by [SnarfNL](https://github.com/SnarfNL), who you can [buy a coffee](https://buymeacoffee.com/SnarfNL).
