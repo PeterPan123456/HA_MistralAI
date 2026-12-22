@@ -5,7 +5,7 @@ All notable changes to this project are documented here.
 Versions before 2026.05 used `vX.Y.Z` numbering; from 2026.05 on the format is `YYYY.MM.NN`.
 
 
-### Unreleased
+### 2026.12.7 (fork)
 - **Fixed:** the first voice command of every minute took over a second longer since 2026.12.6, because the time stood where it kept Mistral from reusing what it had already read.
 - **Music:** radio stations, playlists and artists saved in Music Assistant are now a spelling hint for speech recognition, and the model picks from them. "Radio 1" plays your saved "radioeins", without a search.
 - **Music:** the model works out names that were misheard ("Bötnis Biers") and asks instead of playing something random.
