@@ -170,7 +170,9 @@ class MistralRequestTests(unittest.IsolatedAsyncioTestCase):
     async def test_other_error_status_hides_the_body_and_logs_context(self) -> None:
         with self.assertLogs(api._LOGGER, "ERROR") as logs:
             _, error, _, _, _ = await self._run(
-                _Response(500, body="secret body"), log_context="model=m1"
+                _Response(500, body="secret body"),
+                _Response(500, body="secret body"),
+                log_context="model=m1",
             )
         self.assertEqual(error.translation_key, "api_error")
         self.assertEqual(error.translation_placeholders, {"status": "500"})
@@ -181,13 +183,17 @@ class MistralRequestTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_log_level_can_be_lowered(self) -> None:
         with self.assertLogs(api._LOGGER, "DEBUG") as logs:
-            await self._run(_Response(500), log_level=logging.WARNING)
+            await self._run(
+                _Response(500), _Response(500), log_level=logging.WARNING
+            )
         self.assertTrue(any(line.startswith("WARNING") for line in logs.output))
         self.assertFalse(any(line.startswith("ERROR") for line in logs.output))
 
     async def test_unreadable_error_body_still_reports_the_status(self) -> None:
         with self.assertLogs(api._LOGGER, "ERROR"):
-            _, error, _, _, _ = await self._run(_Response(503, body=TimeoutError()))
+            _, error, _, _, _ = await self._run(
+                _Response(503, body=TimeoutError()), _Response(503, body=TimeoutError())
+            )
         self.assertEqual(error.translation_key, "api_error")
         self.assertEqual(error.translation_placeholders, {"status": "503"})
 

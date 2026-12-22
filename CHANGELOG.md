@@ -5,6 +5,12 @@ All notable changes to this project are documented here.
 Versions before 2026.05 used `vX.Y.Z` numbering; from 2026.05 on the format is `YYYY.MM.NN`.
 
 
+### Unreleased
+- **Fixed:** a connection that breaks and a server error (HTTP 500 to 504) are tried again once, instead of failing the voice command.
+- **Fixed:** a tool call with unreadable arguments is no longer run without any arguments; the command fails with an error instead.
+- **Fixed:** when a tool runs out of time, the model is told that the action may still happen, so it no longer reports a failure or does it twice.
+- **Fixed:** when the model answers nothing after a tool, it is asked again once. After too many tool calls it has to answer.
+
 ### 2026.12.4 (fork)
 - **Added:** rooms for Music Assistant's MCP tools. The model learns which speaker is in which room and where the request comes from, and a room or alias in a tool call is turned into the right speaker. See [Music](docs/music.md).
 - **Added:** a *Log* tab on the model test page (admins only). It shows the latest voice commands step by step: what was understood, every request to Mistral, every tool with its arguments, result and duration, and where the time went. It is kept in memory only.

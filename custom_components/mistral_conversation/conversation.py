@@ -247,6 +247,20 @@ def _resolve_trigger(text: str, trigger: str) -> tuple[bool, str]:
     return True, stripped[len(matched):].lstrip(" :").strip()
 
 
+# A tool that ran out of time often did its job anyway, such as music that starts
+# a few seconds later. Models otherwise report a failure, or do it twice.
+TIMEOUT_NOTE = (
+    "The tool did not answer in time. The action may still be carried out. Do not "
+    "repeat it and do not say that it failed; say that it is taking longer."
+)
+
+
+def _is_timeout(data: Any) -> bool:
+    """True when the error of a tool is about time."""
+    text = json.dumps(_sanitize(data)).casefold()
+    return "timeout" in text or "timed out" in text
+
+
 def _tool_result_to_json(res: conversation.ToolResultContent) -> str:
     """Serialize a tool result for the ``content`` of a Mistral ``tool`` message.
 
@@ -262,11 +276,13 @@ def _tool_result_to_json(res: conversation.ToolResultContent) -> str:
     """
     result = getattr(res, "result", None)
     if result is not None and hasattr(result, "data"):
-        return json.dumps(
-            _sanitize(
-                {"data": result.data, "error": bool(getattr(result, "error", False))}
-            )
-        )
+        answer = {
+            "data": result.data,
+            "error": bool(getattr(result, "error", False)),
+        }
+        if answer["error"] and _is_timeout(result.data):
+            answer["note"] = TIMEOUT_NOTE
+        return json.dumps(_sanitize(answer))
 
     # HA < 2026.10: the result is plain JSON on ``tool_result``. _sanitize
     # leaves JSON values unchanged and turns anything else into a string
@@ -479,7 +495,17 @@ async def _async_stream_delta(
             try:
                 args = json.loads(tc["arguments"]) if tc["arguments"] else {}
             except json.JSONDecodeError:
-                args = {}
+                args = None
+            if not isinstance(args, dict):
+                # Never run a tool with made-up or missing arguments: "turn off"
+                # without a name could mean everything.
+                step(
+                    "Unreadable arguments for %s: %s",
+                    tc["name"],
+                    shorten(tc["arguments"]),
+                    level=logging.WARNING,
+                )
+                raise mistral_error("invalid_response")
             yield {
                 "tool_calls": [
                     llm.ToolInput(
@@ -955,7 +981,8 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
         # Queries the model asked us to search for, captured from the stream.
         captured_searches: list[str] = []
 
-        for _iteration in range(MAX_TOOL_ITERATIONS):
+        asked_again = False
+        for iteration in range(MAX_TOOL_ITERATIONS):
             raw_payload: dict[str, Any] = {
                 **settings,
                 "messages": _add_instructions(
@@ -966,7 +993,9 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
             }
             if tools:
                 raw_payload["tools"] = tools
-                raw_payload["tool_choice"] = "auto"
+                # The last round has to be an answer, not one more tool call.
+                last = iteration == MAX_TOOL_ITERATIONS - 1
+                raw_payload["tool_choice"] = "none" if last else "auto"
             # Sanitize AFTER tools are attached. Tool parameter schemas come
             # from voluptuous_openapi.convert() via HA's LLM API and can
             # contain HA-internal sentinel objects (e.g. a schema-conversion
@@ -1040,8 +1069,22 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
                 offer_web_search_tool = False
                 continue
 
-            if not chat_log.unresponded_tool_results:
-                break
+            if chat_log.unresponded_tool_results:
+                continue
+            if (
+                not asked_again
+                and iteration < MAX_TOOL_ITERATIONS - 1
+                and chat_log.content
+                and not isinstance(
+                    chat_log.content[-1], conversation.AssistantContent
+                )
+            ):
+                # Nothing at all came back. Without an answer Home Assistant
+                # reports an error, although the tools may have done their job.
+                asked_again = True
+                step("The model answered nothing; asking again")
+                continue
+            break
 
         # HA core decides continue_conversation from the chat log (reply ends in
         # a question mark), so the result is returned unchanged.

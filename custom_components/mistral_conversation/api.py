@@ -62,6 +62,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # Waits before retry 1 and retry 2 after a 429.
 RETRY_DELAYS: tuple[float, ...] = (1.0, 2.0)
+# Short trouble on Mistral's side: tried again once after this many seconds.
+SERVER_ERRORS = frozenset({500, 502, 503, 504})
+SERVER_ERROR_DELAY = 0.5
 # A Retry-After longer than this is not worth waiting for in a voice turn:
 # fail straight away instead.
 MAX_RETRY_AFTER = 5.0
@@ -361,8 +364,15 @@ class MistralClient:
         log_level: int,
         kwargs: dict[str, Any],
     ) -> tuple[AsyncExitStack, Any]:
-        """Send with 429 retries; return the open response and its exit stack."""
+        """Send with retries; return the open response and its exit stack.
+
+        A 429 is tried again twice. A server error or a connection that breaks
+        before the answer is tried again once: a kept connection that Mistral
+        closed in the meantime fails exactly like that. Nothing was answered
+        yet, so nothing can happen twice. A timeout is not repeated.
+        """
         attempt = 0
+        hiccup = False
         while True:
             stack = AsyncExitStack()
             if data_factory is not None:
@@ -379,6 +389,12 @@ class MistralClient:
                 )
             except (aiohttp.ClientError, TimeoutError) as err:
                 await stack.aclose()
+                if isinstance(err, aiohttp.ClientConnectionError) and not (
+                    hiccup or isinstance(err, TimeoutError)
+                ):
+                    hiccup = True
+                    _trace.step("Connection broke (%s); trying again", describe_error(err))
+                    continue
                 _LOGGER.log(
                     log_level,
                     "Mistral request to %s failed: %s",
@@ -390,6 +406,12 @@ class MistralClient:
             delay = None
             if resp.status == 429 and attempt < len(RETRY_DELAYS):
                 delay = _retry_delay(resp, attempt)
+            elif resp.status in SERVER_ERRORS and not hiccup:
+                hiccup = True
+                await stack.aclose()
+                _trace.step("Mistral answered HTTP %s; trying again", resp.status)
+                await _sleep(SERVER_ERROR_DELAY)
+                continue
             if delay is None:
                 return stack, resp
             await stack.aclose()
