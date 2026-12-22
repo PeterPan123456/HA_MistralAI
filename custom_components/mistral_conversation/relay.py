@@ -717,7 +717,7 @@ class RelaySession:
             ]
         client = self.entry.runtime_data.client
         async with client.chat_completions(
-            _sanitize(payload), source="relay"
+            _sanitize(payload), source="relay", impatient=True
         ) as resp:
             async for delta in translate_stream(_async_stream_delta(resp)):
                 if content := delta.get("content"):

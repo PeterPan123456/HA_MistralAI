@@ -7,6 +7,9 @@ Open **Mistral model test → Log** in the sidebar. It shows the latest voice co
 
 For the full log, choose **Enable debug logging** in the menu of the integration, repeat the command and download the file. The lines of one command share an ID, for example `[3f2a +1.018s]`. The log contains what was said, but never your API key.
 
+**The answer sometimes takes much longer**
+Mistral's speed varies. When no answer has started after 2 seconds, the integration sends the request a second time and uses the faster answer; the log then says which one it was. This can cost extra tokens for those requests. For simple commands, turn on **Prefer handling commands locally** in the settings of your assistant: Home Assistant then answers what it understands itself, without Mistral.
+
 **Every request fails with a rate limit (HTTP 429, code 1300)**
 Your account has no API access. Buy credits and turn on pay-as-you-go, see [Setup](setup.md). The Studio playground works anyway, so it proves nothing. To test the key itself:
 

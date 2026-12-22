@@ -23,6 +23,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import intent, llm
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import MistralConfigEntry
 from ._chat import chat_settings
@@ -633,6 +634,18 @@ async def _filter_intercepted_tool(
 # Entity
 # ---------------------------------------------------------------------------
 
+# Home Assistant's tool for the time. The model does not need it, see _time_prompt.
+DATE_TIME_TOOLS = frozenset({"GetDateTime", "llm__GetDateTime"})
+
+
+def _time_prompt() -> str:
+    """The date and time, for the instructions."""
+    return dt_util.now().strftime(
+        "It is now %H:%M on %A, %Y-%m-%d (time zone %Z). "
+        "This is the current local time; answer questions about it directly."
+    )
+
+
 def _add_instructions(
     messages: list[dict[str, Any]], instructions: str
 ) -> list[dict[str, Any]]:
@@ -895,7 +908,18 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
             if chat_log.llm_api
             else None
         )
-        music_prompt = music.prompt() if music else ""
+        # The time is part of the instructions, so asking for it takes one request
+        # to Mistral instead of two. It is read once per turn: Mistral can then
+        # reuse what it has already read in the rounds after a tool.
+        extra_prompt = "\n\n".join(
+            filter(None, (music.prompt() if music else "", _time_prompt()))
+        )
+        if tools:
+            tools = [
+                tool
+                for tool in tools
+                if tool["function"]["name"] not in DATE_TIME_TOOLS
+            ] or None
         web_search = opts.get(CONF_WEB_SEARCH, DEFAULT_WEB_SEARCH)
         web_search_mode = opts.get(CONF_WEB_SEARCH_MODE, DEFAULT_WEB_SEARCH_MODE)
         web_search_trigger = opts.get(
@@ -986,7 +1010,7 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
             raw_payload: dict[str, Any] = {
                 **settings,
                 "messages": _add_instructions(
-                    _convert_chat_log_to_messages(chat_log), music_prompt
+                    _convert_chat_log_to_messages(chat_log), extra_prompt
                 )
                 + injected,
                 "stream": True,
@@ -1225,7 +1249,7 @@ class MistralConversationEntity(MistralEntity, ConversationEntity):
         """
         watch = _RequestWatch(payload)
         async with self._runtime.client.chat_completions(
-            payload, source="conversation"
+            payload, source="conversation", impatient=True
         ) as resp:
             # Only reading Mistral's stream is translated; errors from HA tools
             # that run while the reply streams pass through unchanged.
