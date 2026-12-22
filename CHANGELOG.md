@@ -5,7 +5,7 @@ All notable changes to this project are documented here.
 Versions before 2026.05 used `vX.Y.Z` numbering; from 2026.05 on the format is `YYYY.MM.NN`.
 
 
-### Unreleased
+### 2026.12.5 (fork)
 - **Fixed:** a connection that breaks and a server error (HTTP 500 to 504) are tried again once, instead of failing the voice command.
 - **Fixed:** a tool call with unreadable arguments is no longer run without any arguments; the command fails with an error instead.
 - **Fixed:** when a tool runs out of time, the model is told that the action may still happen, so it no longer reports a failure or does it twice.
